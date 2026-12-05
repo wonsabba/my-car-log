@@ -393,7 +393,7 @@ export default function Home() {
           </div>
         </div>
 
-        <div className={`flex-1 overflow-y-auto divide-y custom-scrollbar ${isDarkMode ? 'divide-slate-900' : 'divide-slate-100'}`}>
+        <div className={`flex-1 min-h-0 overflow-y-auto divide-y custom-scrollbar ${isDarkMode ? 'divide-slate-900' : 'divide-slate-100'}`}>
           {fundRows.map((row, index) => {
             const year = String(row.F_MON || "").slice(0, 4);
             const nextYear = String(fundRows[index + 1]?.F_MON || "").slice(0, 4);
@@ -439,18 +439,18 @@ export default function Home() {
           {fundRows.length === 0 && (
             <div className="text-center py-20 opacity-20 font-black">데이터가 없습니다.</div>
           )}
-          <div className={`sticky bottom-0 flex items-center px-4 py-4 border-t-2 ${isDarkMode ? 'bg-[#1e293b] border-slate-500' : 'bg-slate-100 border-slate-300'}`}>
-            <div className={`${gridColumnWidth} text-[14px] font-black text-center border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}>
-              총합계
+        </div>
+        <div className={`shrink-0 flex items-center px-4 pt-4 pb-16 sm:pb-4 border-t-2 ${isDarkMode ? 'bg-[#1e293b] border-slate-500' : 'bg-slate-100 border-slate-300'}`}>
+          <div className={`${gridColumnWidth} text-[14px] font-black text-center border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}>
+            총합계
+          </div>
+          {currentFundTotals.map(({ column, total }) => (
+            <div key={column} className={`${gridColumnWidth} text-[14px] font-black text-right pr-2 tracking-tighter border-r ${isDarkMode ? 'border-slate-600 text-blue-300' : 'border-slate-400 text-blue-700'}`}>
+              {formatFundAmount(total)}
             </div>
-            {currentFundTotals.map(({ column, total }) => (
-              <div key={column} className={`${gridColumnWidth} text-[14px] font-black text-right pr-2 tracking-tighter border-r ${isDarkMode ? 'border-slate-600 text-blue-300' : 'border-slate-400 text-blue-700'}`}>
-                {formatFundAmount(total)}
-              </div>
-            ))}
-            <div className={`${gridColumnWidth} text-base font-black text-right pr-2 tracking-tighter text-black ${isDarkMode ? 'bg-slate-200' : ''}`}>
-              {formatFundAmount(currentFundOverallTotal)}
-            </div>
+          ))}
+          <div className={`${gridColumnWidth} text-base font-black text-right pr-2 tracking-tighter text-black ${isDarkMode ? 'bg-slate-200' : ''}`}>
+            {formatFundAmount(currentFundOverallTotal)}
           </div>
         </div>
       </main>
