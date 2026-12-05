@@ -305,7 +305,7 @@ export default function Home() {
   }, {});
 
   return (
-    <div className={`flex flex-col h-screen w-full mx-auto overflow-hidden font-sans transition-colors duration-300 ${isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-slate-50 text-slate-800'}`}>
+    <div style={{ height: "100dvh" }} className={`relative flex flex-col h-screen w-full mx-auto overflow-hidden font-sans transition-colors duration-300 ${isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-slate-50 text-slate-800'}`}>
 
       {toast && <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[110] px-6 py-2 rounded-full shadow-xl bg-blue-600 text-white font-bold text-xs shrink-0">{toast.msg}</div>}
 
@@ -393,7 +393,7 @@ export default function Home() {
           </div>
         </div>
 
-        <div className={`flex-1 min-h-0 overflow-y-auto divide-y custom-scrollbar ${isDarkMode ? 'divide-slate-900' : 'divide-slate-100'}`}>
+        <div className={`flex-1 min-h-0 overflow-y-auto pb-[110px] sm:pb-16 divide-y custom-scrollbar ${isDarkMode ? 'divide-slate-900' : 'divide-slate-100'}`}>
           {fundRows.map((row, index) => {
             const year = String(row.F_MON || "").slice(0, 4);
             const nextYear = String(fundRows[index + 1]?.F_MON || "").slice(0, 4);
@@ -440,7 +440,7 @@ export default function Home() {
             <div className="text-center py-20 opacity-20 font-black">데이터가 없습니다.</div>
           )}
         </div>
-        <div className={`shrink-0 flex items-center px-4 pt-4 pb-16 sm:pb-4 border-t-2 ${isDarkMode ? 'bg-[#1e293b] border-slate-500' : 'bg-slate-100 border-slate-300'}`}>
+        <div className={`absolute bottom-0 left-0 right-0 z-30 flex items-center px-4 pt-4 pb-16 sm:pb-4 border-t-2 shadow-[0_-8px_24px_rgba(15,23,42,0.12)] ${isDarkMode ? 'bg-[#1e293b] border-slate-500' : 'bg-slate-100 border-slate-300'}`}>
           <div className={`${gridColumnWidth} text-[14px] font-black text-center border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}>
             총합계
           </div>
