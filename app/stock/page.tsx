@@ -1,304 +1,562 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { supabase } from "../../utils/supabase";
 import Link from "next/link";
+import * as XLSX from "xlsx";
+import StockLedger from "./StockLedger";
 
-export default function StockPage() {
+type FundAmount = number | string | null;
+type FundColumn = "F01" | "F02" | "F03" | "F04" | "F05" | "F07" | "F08" | "F09" | "F10";
+type FundItem = { column: FundColumn; label: string };
+type FundFormData = {
+  dividend_month: string;
+  fund_column: FundColumn;
+  amount_krw: string;
+};
+
+const FUND_ITEMS: Record<"fuel" | "maint", FundItem[]> = {
+  fuel: [
+    { column: "F01", label: "ACE 미국10년국채액티브(H)" },
+    { column: "F02", label: "KODEX 한국부동산리츠인프라" },
+    { column: "F03", label: "TIGER 미국S&P500" },
+    { column: "F04", label: "TIGER 미국배당다우존스" },
+    { column: "F05", label: "TIGER 은행고배당플러스TOP10" }
+  ],
+  maint: [
+    { column: "F07", label: "ACE KRX금현물" },
+    { column: "F08", label: "KODEX 미국10년국채액티브(H)" },
+    { column: "F09", label: "KODEX 미국S&P500" },
+    { column: "F10", label: "TIGER 미국S&P500" }
+  ]
+};
+
+const isFundColumn = (value: string): value is FundColumn =>
+  value === "F01" || value === "F02" || value === "F03" || value === "F04" || value === "F05" ||
+  value === "F07" || value === "F08" || value === "F09" || value === "F10";
+
+type FundRow = {
+  F_MON: string | null;
+  F01: FundAmount;
+  F02: FundAmount;
+  F03: FundAmount;
+  F04: FundAmount;
+  F05: FundAmount;
+  F07: FundAmount;
+  F08: FundAmount;
+  F09: FundAmount;
+  F10: FundAmount;
+};
+
+const formatFundAmount = (value: FundAmount) => {
+  if (value === null || value === "") return "";
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount.toLocaleString() : String(value);
+};
+
+const getFundRowTotal = (row: FundRow, items: FundItem[]) =>
+  items.reduce<number>((sum, item) => sum + (Number(row[item.column]) || 0), 0);
+
+const getFundColumnTotal = (rows: FundRow[], column: FundColumn) =>
+  rows.reduce<number>((sum, row) => sum + (Number(row[column]) || 0), 0);
+
+const getCurrentMonth = () => {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+};
+
+export default function Home() {
+  const [activeTab, setActiveTab] = useState<"stock" | "fuel" | "maint">("stock");
   const [isDarkMode, setIsDarkMode] = useState(false);
-  const [logs, setLogs] = useState<any[]>([]);
-  const [editingId, setEditingId] = useState<number | null>(null);
+  const [fundRows, setFundRows] = useState<FundRow[]>([]);
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
+
+  const [isInputModalOpen, setIsInputModalOpen] = useState(false);
+  const [isMonthlyModalOpen, setIsMonthlyModalOpen] = useState(false);
+  const [alertModal, setAlertModal] = useState<{ isOpen: boolean; msg: string; type?: "info" | "error" }>({ isOpen: false, msg: "" });
+
   const [session, setSession] = useState<any>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
 
-  // ✅ 삭제 관련 상태 (이 부분이 있어야 에러가 안 납니다)
-  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-  const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null);
-  
-  const [currentPrices, setCurrentPrices] = useState<Record<string, number>>({});
-
-  const [formData, setFormData] = useState({
-    trade_date: new Date().toISOString().split('T')[0],
-    stock_name: "",
-    stock_code: "",
-    trade_type: "BUY",
-    quantity: "",
-    unit_price: "",
-    fee: "",
-    tax: "",
-    total_amount: "",
-    profit: "",
-    memo: ""
+  const [fundFormData, setFundFormData] = useState<FundFormData>({
+    dividend_month: getCurrentMonth(),
+    fund_column: "F01",
+    amount_krw: ""
   });
+  const [editingMonth, setEditingMonth] = useState<string | null>(null);
+  const fundTab = activeTab === "maint" ? "maint" : "fuel";
+  const totalAmount = fundRows.reduce((acc, row) => acc + getFundRowTotal(row, FUND_ITEMS.fuel), 0);
+  const totalPensionAmount = fundRows.reduce((acc, row) => acc + getFundRowTotal(row, FUND_ITEMS.maint), 0);
 
-  const phColor = isDarkMode ? "placeholder-slate-400" : "placeholder-slate-500";
-  
-  // ✅ 모든 입력창 스타일 통일 변수
-  const inputBaseStyle = `p-2 rounded-lg text-[13px] font-bold outline-none border transition-all ${
-    isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-800'
-  }`;
+  const monthlyFundTotals = fundRows.reduce((acc, row) => {
+    const month = String(row.F_MON || "").substring(0, 7);
+    if (!month) return acc;
+    const amount = getFundRowTotal(row, FUND_ITEMS.fuel);
+    acc[month] = (acc[month] || 0) + amount;
+    return acc;
+  }, {} as Record<string, number>);
+  const sortedFundMonths = Object.keys(monthlyFundTotals).sort((a, b) => b.localeCompare(a));
 
-  // ✅ 삭제 모달 열기 함수 (에러 해결 핵심)
-  const openDeleteModal = (id: number) => {
-    setDeleteTargetId(id);
-    setIsDeleteModalOpen(true);
-  };
-
-  // ✅ 삭제 확정 함수
-  const confirmDelete = async () => {
-    if (!deleteTargetId) return;
-    const { error } = await supabase.from("stock_logs").delete().eq("id", deleteTargetId);
-    if (!error) {
-      showToast("삭제 완료");
-      fetchLogs();
-      if (editingId === deleteTargetId) resetForm();
-    }
-    setIsDeleteModalOpen(false);
-    setDeleteTargetId(null);
-  };
-
-  const openExternalFinance = (e: React.MouseEvent, name: string, code?: string) => {
-    e.stopPropagation();
-    const url = code 
-      ? `https://finance.naver.com/item/main.naver?code=${code}`
-      : `https://search.naver.com/search.naver?query=${encodeURIComponent(name + " 주식 시세")}`;
-    window.open(url, "_blank");
-  };
-
-  const fetchRealTimePrice = async (e: React.MouseEvent, log: any) => {
-    e.stopPropagation();
-    const code = log.stock_code;
-    const name = log.stock_name;
-    if (!code) { showToast("종목코드를 입력해주세요.", "error"); return; }
-    showToast(`${name} 시세 조회 중...`);
-    try {
-      const ticker = code.length === 6 ? (code.startsWith('0') ? `${code}.KS` : `${code}.KQ`) : code;
-      const res = await fetch(`/api/stock?ticker=${ticker}`);
-      const data = await res.json();
-      if (data.price) {
-        const currentPrice = Number(data.price);
-        setCurrentPrices(prev => ({ ...prev, [code]: currentPrice }));
-
-        const boughtQty = Number(log.quantity) || 0;
-        const boughtUnit = Number(log.unit_price) || 0;
-        const investedTotal = Number(log.total_amount) || (boughtQty * boughtUnit);
-        const currentTotal = boughtQty * currentPrice;
-
-        const priceGainPercent = boughtUnit > 0 ? ((currentPrice - boughtUnit) / boughtUnit) * 100 : 0;
-        const investedGain = currentTotal - investedTotal;
-        const investedGainPercent = investedTotal > 0 ? (investedGain / investedTotal) * 100 : 0;
-
-        const gainSymbol = investedGain >= 0 ? '+' : '-';
-        showToast(`${name} : ${currentPrice.toLocaleString()}원\n시세 : ${priceGainPercent.toFixed(2)}%\n손익 : ${gainSymbol}${Math.abs(investedGain).toLocaleString()}원`, investedGain >= 0 ? 'success' : 'error');
-      } else throw new Error();
-    } catch (e) {
-      showToast("시세 조회 실패", "error");
-    }
-  };
-
-  useEffect(() => {
-    const qty = Number(formData.quantity) || 0;
-    const price = Number(formData.unit_price) || 0;
-    const fee = Number(formData.fee) || 0;
-    const tax = Number(formData.tax) || 0;
-    if (qty > 0 && price > 0) {
-      const calculated = formData.trade_type === "BUY" ? (qty * price) + fee + tax : (qty * price) - fee - tax;
-      setFormData(prev => ({ ...prev, total_amount: calculated.toString() }));
-    }
-  }, [formData.quantity, formData.unit_price, formData.fee, formData.tax, formData.trade_type]);
-
-  const startEdit = (log: any) => {
-    setEditingId(log.id);
-    setFormData({
-      trade_date: log.trade_date,
-      stock_name: log.stock_name,
-      stock_code: log.stock_code || "",
-      trade_type: log.trade_type,
-      quantity: log.quantity.toString(),
-      unit_price: log.unit_price.toString(),
-      fee: log.fee?.toString() || "0",
-      tax: log.tax?.toString() || "0",
-      total_amount: log.total_amount.toString(),
-      profit: log.profit?.toString() || "0",
-      memo: log.memo || ""
-    });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const showToast = (msg: string, type: "success" | "error" = "success") => {
+  const showToast = useCallback((msg: string, type: "success" | "error" = "success") => {
     setToast({ msg, type });
     setTimeout(() => setToast(null), 3000);
+  }, []);
+
+  const showAlert = (msg: string, type: "info" | "error" = "info") => {
+    setAlertModal({ isOpen: true, msg, type });
   };
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) showAlert("로그인 실패: " + error.message, "error");
+    else showToast("환영합니다!");
+  };
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    setSession(null);
+  };
+
+  const fetchFundRows = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("fund")
+      .select("F_MON,F01,F02,F03,F04,F05,F07,F08,F09,F10")
+      .order("F_MON", { ascending: false });
+    if (error) {
+      setFundRows([]);
+      showToast(`FUND 조회 실패: ${error.message}`, "error");
+      return false;
+    }
+    setFundRows(data ?? []);
+    return true;
+  }, [showToast]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => setSession(session));
     supabase.auth.onAuthStateChange((_event, session) => setSession(session));
   }, []);
 
-  useEffect(() => { if (session) fetchLogs(); }, [session]);
+  useEffect(() => {
+    if (!session || activeTab === "stock") return;
+    const loadRows = async () => {
+      await fetchFundRows();
+    };
+    void loadRows();
+  }, [session, activeTab, fetchFundRows]);
 
-  const fetchLogs = async () => {
-    const { data, error } = await supabase.from("stock_logs").select("*").order("trade_date", { ascending: false });
-    if (!error) setLogs(data || []);
+  const downloadExcel = () => {
+    if (fundRows.length === 0) return showAlert("데이터가 없습니다.", "error");
+    const items = FUND_ITEMS[fundTab];
+    const headers = ["배당월", ...items.map(item => item.label)];
+    const data = fundRows.map(row => [String(row.F_MON || "").replace(/-/g, '.'), ...items.map(item => row[item.column])]);
+    const workbook = XLSX.utils.book_new();
+    const worksheet = XLSX.utils.aoa_to_sheet([headers, ...data]);
+    const sheetName = fundTab === "fuel" ? "ISA내역" : "연금펀드내역";
+    const fileName = fundTab === "fuel" ? "ISA내역" : "연금펀드내역";
+    XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
+    XLSX.writeFile(workbook, `${fileName}_${new Date().toISOString().split('T')[0]}.xlsx`);
+    showToast("📊 엑셀 다운로드 완료");
+  };
+
+  const downloadMonthlyExcel = () => {
+    if (sortedFundMonths.length === 0) return showAlert("데이터가 없습니다.", "error");
+    const headers = ["월", "배당합계(원)"];
+    const data = sortedFundMonths.map(month => [month, monthlyFundTotals[month]]);
+    const workbook = XLSX.utils.book_new();
+    const worksheet = XLSX.utils.aoa_to_sheet([headers, ...data]);
+    XLSX.utils.book_append_sheet(workbook, worksheet, "월별배당합계");
+    XLSX.writeFile(workbook, `월별_배당합계_${new Date().toISOString().split('T')[0]}.xlsx`);
+    showToast("📊 월별 내역 다운로드 완료");
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const payload = { ...formData, quantity: Number(formData.quantity), unit_price: Number(formData.unit_price), fee: Number(formData.fee), tax: Number(formData.tax), total_amount: Number(formData.total_amount), profit: Number(formData.profit) };
-    const { error } = editingId ? await supabase.from("stock_logs").update(payload).eq("id", editingId) : await supabase.from("stock_logs").insert([payload]);
-    if (!error) { showToast("저장 완료"); resetForm(); fetchLogs(); }
+    const month = fundFormData.dividend_month;
+    const amount = Number(fundFormData.amount_krw);
+    const items = FUND_ITEMS[fundTab];
+    if (
+      !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) ||
+      fundFormData.amount_krw.trim() === "" ||
+      !Number.isFinite(amount) ||
+      !items.some(item => item.column === fundFormData.fund_column)
+    ) {
+      showToast("배당월, 항목, 배당액을 확인해주세요.", "error");
+      return;
+    }
+
+    const fundValue = { [fundFormData.fund_column]: amount };
+    let updatedExistingRow = editingMonth !== null;
+
+    if (editingMonth !== null) {
+      if (month !== editingMonth) {
+        const { data: targetRow, error: targetLookupError } = await supabase
+          .from("fund")
+          .select("F_MON")
+          .eq("F_MON", month)
+          .maybeSingle();
+        if (targetLookupError) {
+          showToast(`FUND 저장 실패: ${targetLookupError.message}`, "error");
+          return;
+        }
+        if (targetRow) {
+          showToast("선택한 배당월에 이미 데이터가 있어 월을 변경할 수 없습니다.", "error");
+          return;
+        }
+      }
+
+      const { data, error } = await supabase
+        .from("fund")
+        .update({ ...(month !== editingMonth ? { F_MON: month } : {}), ...fundValue })
+        .eq("F_MON", editingMonth)
+        .select("F_MON")
+        .maybeSingle();
+      if (error || !data) {
+        showToast(`FUND 수정 실패: ${error?.message || "해당 배당월 행을 찾을 수 없습니다."}`, "error");
+        return;
+      }
+    } else {
+      const { data: existingRow, error: lookupError } = await supabase
+        .from("fund")
+        .select("F_MON")
+        .eq("F_MON", month)
+        .maybeSingle();
+      if (lookupError) {
+        showToast(`FUND 저장 실패: ${lookupError.message}`, "error");
+        return;
+      }
+
+      updatedExistingRow = Boolean(existingRow);
+      if (existingRow) {
+        const { data, error } = await supabase
+          .from("fund")
+          .update(fundValue)
+          .eq("F_MON", month)
+          .select("F_MON")
+          .maybeSingle();
+        if (error || !data) {
+          showToast(`FUND 저장 실패: ${error?.message || "해당 배당월 행을 찾을 수 없습니다."}`, "error");
+          return;
+        }
+      } else {
+        const { error } = await supabase
+          .from("fund")
+          .insert([{ F_MON: month, ...fundValue }]);
+        if (error) {
+          showToast(`FUND 저장 실패: ${error.message}`, "error");
+          return;
+        }
+      }
+    }
+
+    const refreshed = await fetchFundRows();
+    setEditingMonth(null);
+    resetForm();
+    setIsInputModalOpen(false);
+    if (refreshed) showToast(updatedExistingRow ? "✅ 배당액 수정 완료" : "🚀 배당액 저장 완료");
   };
 
-  const resetForm = () => {
-    setEditingId(null);
-    setFormData({ trade_date: new Date().toISOString().split('T')[0], stock_name: "", stock_code: "", trade_type: "BUY", quantity: "", unit_price: "", fee: "", tax: "", total_amount: "", profit: "", memo: "" });
+  const resetForm = (tab: "fuel" | "maint" = fundTab) => {
+    setEditingMonth(null);
+    setFundFormData({
+      dividend_month: getCurrentMonth(),
+      fund_column: FUND_ITEMS[tab][0].column,
+      amount_krw: ""
+    });
   };
 
-  const totalProfit = logs.reduce((sum, log) => sum + (Number(log.profit) || 0), 0);
+  const openEditModal = (row: FundRow, column: FundColumn = FUND_ITEMS[fundTab][0].column) => {
+    const month = String(row.F_MON || "").slice(0, 7);
+    setEditingMonth(month);
+    setFundFormData({
+      dividend_month: month,
+      fund_column: column,
+      amount_krw: row[column] === null ? "" : String(row[column] ?? "")
+    });
+    setIsInputModalOpen(true);
+  };
 
-  if (!session) return <div className="p-10 text-white font-black bg-[#0f172a] h-screen text-center">LOGIN REQUIRED...</div>;
+  if (!session) {
+    return (
+      <div className={`flex items-center justify-center h-screen font-sans p-6 ${isDarkMode ? 'bg-[#0a1122] text-slate-300' : 'bg-slate-100 text-slate-800'}`}>
+        <div className={`w-full max-w-sm p-8 rounded-3xl shadow-2xl border ${isDarkMode ? 'bg-[#111c3a] border-[#1e2e56]' : 'bg-white border-slate-200'}`}>
+          <h1 className={`text-2xl font-black mb-6 text-center tracking-tighter italic ${isDarkMode ? 'text-white' : 'text-slate-800'}`}>Brandon CAR</h1>
+          <form onSubmit={handleLogin} className="space-y-4">
+            <input type="email" placeholder="Email" className={`w-full p-4 border rounded-2xl outline-none font-bold ${isDarkMode ? 'bg-[#1e2e56] border-[#2a3f75] text-white focus:border-blue-500 placeholder-[#5c72a8]' : 'bg-white border-slate-200 text-slate-800'}`} value={email} onChange={(e) => setEmail(e.target.value)} required />
+            <input type="password" placeholder="Password" className={`w-full p-4 border rounded-2xl outline-none font-bold ${isDarkMode ? 'bg-[#1e2e56] border-[#2a3f75] text-white focus:border-blue-500 placeholder-[#5c72a8]' : 'bg-white border-slate-200 text-slate-800'}`} value={password} onChange={(e) => setPassword(e.target.value)} required />
+            <button type="submit" className="w-full py-4 bg-blue-600 text-white rounded-2xl font-black text-lg active:scale-95 transition-all shadow-xl">LOGIN</button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  const currentFundItems = FUND_ITEMS[fundTab];
+  const gridColumnWidth = fundTab === "fuel" ? "w-[14.2857%]" : "w-1/6";
+  const currentFundTotals = currentFundItems.map(item => ({
+    column: item.column,
+    total: getFundColumnTotal(fundRows, item.column)
+  }));
+  const currentFundOverallTotal = fundRows.reduce(
+    (total, row) => total + getFundRowTotal(row, currentFundItems),
+    0
+  );
+  const fundRowsByYear = fundRows.reduce<Record<string, FundRow[]>>((groups, row) => {
+    const year = String(row.F_MON || "").slice(0, 4);
+    if (!year) return groups;
+    if (!groups[year]) groups[year] = [];
+    groups[year].push(row);
+    return groups;
+  }, {});
 
   return (
-    <div className={`flex flex-col md:flex-row h-screen w-full mx-auto overflow-hidden font-sans transition-colors ${isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-slate-50 text-slate-800'}`}>
-      {toast && <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[110] px-6 py-2 rounded-full bg-blue-600 text-white font-bold text-xs shrink-0 whitespace-pre-line">{toast.msg}</div>}
+    <div style={{ height: "100dvh" }} className={`relative flex flex-col h-screen w-full mx-auto overflow-hidden font-sans transition-colors duration-300 ${isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-slate-50 text-slate-800'}`}>
 
-      {/* ✅ 커스텀 삭제 모달 UI */}
-      {isDeleteModalOpen && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className={`w-full max-w-xs rounded-3xl shadow-2xl overflow-hidden flex flex-col ${isDarkMode ? 'bg-[#111c3a] border-[#1e2e56] border' : 'bg-white border-slate-200 border'}`}>
-            <div className={`p-5 border-b text-center ${isDarkMode ? 'border-slate-700' : 'border-slate-100'}`}><h2 className="text-lg font-black tracking-tight">알림</h2></div>
-            <div className="p-6 text-center"><p className="text-sm font-bold">정말로 삭제하시겠습니까?</p></div>
-            <div className="flex p-4 gap-3 pt-0">
-              <button onClick={() => setIsDeleteModalOpen(false)} className={`flex-1 py-3 rounded-xl font-bold text-sm ${isDarkMode ? 'bg-slate-800' : 'bg-slate-100'}`}>취소</button>
-              <button onClick={confirmDelete} className="flex-1 py-3 rounded-xl font-bold text-sm bg-red-600 text-white">삭제</button>
+      {toast && <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[110] px-6 py-2 rounded-full shadow-xl bg-blue-600 text-white font-bold text-xs shrink-0">{toast.msg}</div>}
+
+      <header className={`w-full p-4 border-b shrink-0 ${isDarkMode ? 'bg-[#1e293b] border-slate-800' : 'bg-white border-slate-200'}`}>
+        <div className="flex justify-between items-center mb-4">
+          <div className="flex items-center gap-2.5">
+            <Link href="https://my-car-log.vercel.app/" className="flex items-center justify-center hover:opacity-70 transition-opacity">
+              <img src="/GV80.jpg" alt="GV80" className="w-8 h-8 rounded-lg shadow-sm" />
+            </Link>
+            <Link href="/home" className="flex items-center justify-center hover:opacity-70 transition-opacity">
+            <img src="/House.png" alt="홈지출내역" className="w-8 h-8 rounded-lg shadow-sm"/>
+            </Link>
+
+            <Link href="https://wonsabba-cash.vercel.app" className="flex items-center justify-center hover:opacity-70 transition-opacity">
+            <img src="/Money.png" alt="현금내역" className="w-8 h-8 rounded-lg shadow-sm"/>
+            </Link>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button onClick={() => setIsDarkMode(!isDarkMode)} className={`text-[10px] font-bold px-2 py-1 rounded-md transition-all ${isDarkMode ? 'bg-[#334155] text-blue-300' : 'bg-slate-100 text-blue-600'}`}>
+              {isDarkMode ? 'LIGHT' : 'DARK'}
+            </button>
+            <button onClick={handleLogout} className="text-[10px] font-bold text-slate-400">Logout</button>
+          </div>
+        </div>
+
+        <div className={`flex p-1 rounded-2xl border ${isDarkMode ? 'bg-[#0f172a] border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
+          <button onClick={() => {setActiveTab("stock"); setIsInputModalOpen(false); setIsMonthlyModalOpen(false); resetForm("fuel");}} className={`flex-1 py-2.5 rounded-xl text-sm font-black transition-all ${activeTab === 'stock' ? (isDarkMode ? 'bg-[#334155] text-white shadow-lg' : 'bg-white text-blue-600 shadow-md') : 'text-slate-500'}`}>주식</button>
+          <button onClick={() => {setActiveTab("fuel"); resetForm("fuel");}} className={`flex-1 py-2.5 rounded-xl text-sm font-black transition-all ${activeTab === 'fuel' ? (isDarkMode ? 'bg-[#334155] text-white shadow-lg' : 'bg-white text-blue-600 shadow-md') : 'text-slate-500'}`}>ISA</button>
+          <button onClick={() => {setActiveTab("maint"); resetForm("maint");}} className={`flex-1 py-2.5 rounded-xl text-sm font-black transition-all ${activeTab === 'maint' ? (isDarkMode ? 'bg-[#334155] text-white shadow-lg' : 'bg-white text-blue-600 shadow-md') : 'text-slate-500'}`}>연금펀드</button>
+        </div>
+      </header>
+
+      {activeTab === "stock" ? (
+        <StockLedger embedded darkMode={isDarkMode} onToggleDarkMode={() => setIsDarkMode(current => !current)} />
+      ) : (
+      <main className="flex-1 flex flex-col min-h-0 w-full overflow-hidden">
+        <div className={`px-5 py-4 border-b flex justify-between items-center shrink-0 ${isDarkMode ? 'bg-[#0f172a] border-slate-800' : 'bg-white border-slate-100'}`}>
+          <div className="flex gap-2 items-center overflow-hidden">
+            {activeTab === 'fuel' ? (
+              <>
+                <span className={`text-[14px] font-black px-2 py-1 rounded-md border whitespace-nowrap ${isDarkMode ? 'bg-orange-900/20 text-orange-400 border-orange-900' : 'bg-orange-50 text-orange-600 border-orange-100'}`}>
+                  {totalAmount.toLocaleString()} 원
+                </span>
+                <button onClick={() => setIsMonthlyModalOpen(true)} className="text-base active:scale-90 transition-transform">📅</button>
+              </>
+            ) : (
+              <span className={`text-[14px] font-black px-2 py-1 rounded-md border ${isDarkMode ? 'bg-orange-900/20 text-orange-400 border-orange-900' : 'bg-orange-50 text-orange-600 border-orange-100'}`}>
+                Total : {totalPensionAmount.toLocaleString()} 원
+              </span>
+            )}
+          </div>
+
+          {/* ✅ 신규 버튼과 엑셀 버튼을 하나의 묶음으로 처리하여 나란히 배치 */}
+          <div className="flex items-center gap-2 shrink-0">
+
+            <button
+              onClick={downloadExcel}
+              className={`p-1.5 rounded-md transition-all active:scale-90 ${isDarkMode ? 'hover:bg-slate-800' : 'hover:bg-slate-100'}`}
+            >
+              <span className="text-lg">📊</span>
+            </button>
+
+            <button
+              onClick={() => {resetForm(); setIsInputModalOpen(true);}}
+              className="px-3 py-1.5 bg-blue-600 text-white rounded-xl font-black text-[11px] active:scale-95 transition-all shadow-md"
+            >
+              + 신규
+            </button>
+
+          </div>
+
+        </div>
+
+        <div className={`px-4 py-2 flex border-b text-[14px] font-black tracking-tight ${isDarkMode ? 'bg-[#1e293b]/50 border-slate-500 text-slate-300' : 'bg-slate-80 border-slate-300 text-slate-600'}`}>
+          <div className={`${gridColumnWidth} text-center border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}>배당월</div>
+          {currentFundItems.map(item => (
+            <div key={item.column} className={`${gridColumnWidth} text-right pr-2 border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}>
+              {item.label}
+            </div>
+          ))}
+          <div className={`${gridColumnWidth} text-right pr-2`}>
+            월 합계
+          </div>
+        </div>
+
+        <div className={`flex-1 min-h-0 overflow-y-auto pb-10 divide-y custom-scrollbar ${isDarkMode ? 'divide-slate-900' : 'divide-slate-100'}`}>
+          {fundRows.map((row, index) => {
+            const year = String(row.F_MON || "").slice(0, 4);
+            const nextYear = String(fundRows[index + 1]?.F_MON || "").slice(0, 4);
+            const isLastRowOfYear = Boolean(year) && (index === fundRows.length - 1 || nextYear !== year);
+            const yearRows = fundRowsByYear[year] || [];
+
+            return (
+              <Fragment key={`${row.F_MON}-${index}`}>
+                <div onDoubleClick={() => openEditModal(row)} title="더블클릭하여 배당액 수정" className={`flex items-center px-4 py-4 cursor-pointer transition-all ${isDarkMode ? 'hover:bg-slate-900/50' : 'hover:bg-slate-50'}`}>
+                  <div className={`${gridColumnWidth} text-[14px] font-black text-center tracking-tighter border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}>
+                    {String(row.F_MON || "").replace(/-/g, '.')}
+                  </div>
+                  {currentFundItems.map(item => (
+                    <div key={item.column} onDoubleClick={(event) => {
+                      event.stopPropagation();
+                      openEditModal(row, item.column);
+                    }} title={`${item.label} 수정`} className={`${gridColumnWidth} min-h-[1.25rem] text-[14px] font-black text-right pr-2 tracking-tighter border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}>
+                      {formatFundAmount(row[item.column])}
+                    </div>
+                  ))}
+                  <div className={`${gridColumnWidth} min-h-[1.25rem] text-[14px] font-black text-right pr-2 tracking-tighter ${isDarkMode ? 'text-red-300' : 'text-red-600'}`}>
+                    {formatFundAmount(getFundRowTotal(row, currentFundItems))}
+                  </div>
+                </div>
+                {isLastRowOfYear && (
+                  <div className={`flex items-center px-4 py-3 border-t font-black ${isDarkMode ? 'bg-slate-800/80 border-slate-700 text-slate-200' : 'bg-slate-100 border-slate-200 text-slate-700'}`}>
+                    <div className={`${gridColumnWidth} text-[11px] text-center border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-300'}`}>
+                      {year} 서브합계
+                    </div>
+                    {currentFundItems.map(item => (
+                      <div key={item.column} className={`${gridColumnWidth} text-[13px] text-right pr-2 tracking-tighter border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-300'}`}>
+                        {formatFundAmount(getFundColumnTotal(yearRows, item.column))}
+                      </div>
+                    ))}
+                    <div className={`${gridColumnWidth} text-[13px] text-right pr-2 tracking-tighter ${isDarkMode ? 'text-red-300' : 'text-red-600'}`}>
+                      {formatFundAmount(yearRows.reduce((total, annualRow) => total + getFundRowTotal(annualRow, currentFundItems), 0))}
+                    </div>
+                  </div>
+                )}
+              </Fragment>
+            );
+          })}
+          {fundRows.length === 0 && (
+            <div className="text-center py-20 opacity-20 font-black">데이터가 없습니다.</div>
+          )}
+        </div>
+        <div className={`absolute bottom-0 left-0 right-0 z-30 flex items-center px-4 pt-2 pb-1 border-t-2 shadow-[0_-8px_24px_rgba(15,23,42,0.12)] ${isDarkMode ? 'bg-[#1e293b] border-slate-500' : 'bg-slate-100 border-slate-300'}`}>
+          <div className={`${gridColumnWidth} text-[14px] font-black text-center border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}>
+            총합계
+          </div>
+          {currentFundTotals.map(({ column, total }) => (
+            <div key={column} className={`${gridColumnWidth} text-[14px] font-black text-right pr-2 tracking-tighter border-r ${isDarkMode ? 'border-slate-600 text-blue-300' : 'border-slate-400 text-blue-700'}`}>
+              {formatFundAmount(total)}
+            </div>
+          ))}
+          <div className={`${gridColumnWidth} text-base font-black text-right pr-2 tracking-tighter text-black ${isDarkMode ? 'bg-slate-200' : ''}`}>
+            {formatFundAmount(currentFundOverallTotal)}
+          </div>
+        </div>
+      </main>
+      )}
+
+      {isInputModalOpen && activeTab !== "stock" && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4 backdrop-blur-md">
+          <div className={`w-full max-w-md p-6 rounded-[32px] shadow-2xl border ${isDarkMode ? 'bg-[#111c3a] border-[#1e2e56]' : 'bg-white border-slate-200'}`}>
+            <div className="flex justify-between items-center mb-6">
+              <h2 className={`text-xl font-black ${isDarkMode ? 'text-white' : 'text-slate-800'}`}>
+                {editingMonth !== null ? '배당액 수정' : (activeTab === 'fuel' ? 'ISA 배당 입력' : '연금펀드 배당 입력')}
+              </h2>
+              <button onClick={() => {setIsInputModalOpen(false); resetForm();}} className="text-slate-500 text-lg">✕</button>
+            </div>
+            <form onSubmit={handleSave} className="space-y-4">
+              <div>
+                <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">배당월</label>
+                <input type="month" className={`p-3 border rounded-2xl w-full font-bold outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white' : 'bg-white border-slate-300'}`} value={fundFormData.dividend_month} onChange={(e) => setFundFormData({ ...fundFormData, dividend_month: e.target.value })} onClick={(event) => {
+                  if (typeof event.currentTarget.showPicker === "function") {
+                    event.preventDefault();
+                    event.currentTarget.showPicker();
+                  }
+                }} required />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">항목</label>
+                <select className={`p-3 border rounded-2xl w-full font-bold outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white' : 'bg-white border-slate-300'}`} value={fundFormData.fund_column} onChange={(e) => {
+                  if (isFundColumn(e.target.value) && currentFundItems.some(item => item.column === e.target.value)) {
+                    const row = editingMonth === null
+                      ? undefined
+                      : fundRows.find(fundRow => String(fundRow.F_MON || "").slice(0, 7) === editingMonth);
+                    setFundFormData({
+                      ...fundFormData,
+                      fund_column: e.target.value,
+                      amount_krw: editingMonth === null
+                        ? fundFormData.amount_krw
+                        : String(row?.[e.target.value] ?? "")
+                    });
+                  }
+                }} required>
+                  {currentFundItems.map(item => (
+                    <option key={item.column} value={item.column}>{item.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">배당액 (원)</label>
+                <input type="number" step="1" className={`p-3 border rounded-2xl w-full font-bold outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white' : 'bg-white border-slate-300'}`} value={fundFormData.amount_krw} onChange={(e) => setFundFormData({ ...fundFormData, amount_krw: e.target.value })} required />
+              </div>
+              <div className="flex gap-3 pt-4">
+                <button type="submit" className="w-full py-4 bg-blue-600 text-white rounded-2xl font-black text-lg active:scale-95 transition-all shadow-xl">{editingMonth === null ? "저장" : "수정 저장"}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 알림 및 확인 모달 (변화 없음) */}
+      {alertModal.isOpen && (
+        <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className={`w-full max-w-xs rounded-3xl shadow-2xl flex flex-col ${isDarkMode ? 'bg-[#111c3a] border-[#1e2e56] border' : 'bg-white border-slate-200 border'}`}>
+            <div className="p-6 text-center mt-2">
+              <div className={`text-3xl mb-3 ${alertModal.type === 'error' ? 'text-red-500' : 'text-blue-500'}`}>{alertModal.type === 'error' ? '⚠️' : 'ℹ️'}</div>
+              <p className={`text-sm font-bold leading-relaxed ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>{alertModal.msg}</p>
+            </div>
+            <div className="p-4 pt-0"><button onClick={() => setAlertModal({ isOpen: false, msg: "" })} className={`w-full py-3 rounded-xl font-black text-sm ${isDarkMode ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-800'}`}>확인</button></div>
+          </div>
+        </div>
+      )}
+
+      {isMonthlyModalOpen && activeTab !== "stock" && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className={`w-full max-w-sm rounded-3xl shadow-2xl flex flex-col max-h-[80vh] ${isDarkMode ? 'bg-[#111c3a] border-[#1e2e56] border' : 'bg-white border-slate-200 border'}`}>
+            <div className={`p-5 border-b flex justify-between items-center ${isDarkMode ? 'border-slate-700' : 'border-slate-100'}`}>
+              <div className="flex items-center gap-2">
+                <h2 className="text-lg font-black tracking-tight">월별 배당합계</h2>
+                <button
+                  onClick={downloadMonthlyExcel}
+                  className={`p-1 rounded-md transition-all active:scale-90 ${isDarkMode ? 'hover:bg-slate-800' : 'hover:bg-slate-100'}`}
+                  title="월별 엑셀 다운로드"
+                >
+                  📊
+                </button>
+              </div>
+              <button onClick={() => setIsMonthlyModalOpen(false)} className="text-sm font-bold">닫기 ✕</button>
+            </div>
+            <div className="p-5 overflow-y-auto space-y-3 custom-scrollbar">
+              {sortedFundMonths.map(month => (
+                <div key={month} className={`flex justify-between items-center p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/50`}>
+                  <span className="text-sm font-black text-blue-500">{month}</span>
+                  <span className="text-sm font-black text-blue-500">{monthlyFundTotals[month].toLocaleString()} 원</span>
+                </div>
+              ))}
             </div>
           </div>
         </div>
       )}
 
-      <header className={`w-full md:w-[340px] border-b md:border-r p-4 flex flex-col shrink-0 ${isDarkMode ? 'bg-[#1e293b] border-slate-800' : 'bg-white border-slate-200'}`}>
-        <div className="flex justify-between items-center mb-4">
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-black italic tracking-tighter text-blue-500">Stock</h1>
-            <div className="flex gap-3 ml-2">
-              <Link href="/" className="flex items-center justify-center hover:opacity-70 transition-opacity">
-                <img src="/GV80.jpg" alt="GV80" className="w-7 h-7 rounded-lg shadow-sm" />
-              </Link>
-              <Link href="/home" className="flex items-center justify-center hover:opacity-70 transition-opacity">
-                <img src="/House.png" alt="홈지출내역" className="w-7 h-7 rounded-lg shadow-sm"/>
-              </Link>
-            </div>
-          </div>
-          <button onClick={() => setIsDarkMode(!isDarkMode)} className="text-[9px] font-black px-1.5 py-0.5 rounded border">{isDarkMode ? 'LIGHT' : 'DARK'}</button>
-        </div>
-
-        <form onSubmit={handleSave} className={`space-y-2 p-3 rounded-2xl border transition-all ${editingId ? 'bg-orange-950/10 border-orange-800' : (isDarkMode ? 'bg-[#0f172a]/50 border-slate-700' : 'bg-slate-00 border-slate-200')}`}>
-          <div className="grid grid-cols-2 gap-1">
-            <input type="date" className={inputBaseStyle} value={formData.trade_date} onChange={e => setFormData({...formData, trade_date: e.target.value})} required />
-            <div className={`flex p-0.5 rounded-lg border ${isDarkMode ? 'bg-[#1e293b] border-slate-700' : 'bg-white border-slate-300'}`}>
-              <button type="button" onClick={() => setFormData({...formData, trade_type: 'BUY'})} className={`flex-1 py-1 rounded-md text-[11px] font-black ${formData.trade_type === 'BUY' ? 'bg-red-600 text-white shadow-sm' : 'text-slate-400'}`}>매수</button>
-              <button type="button" onClick={() => setFormData({...formData, trade_type: 'SELL'})} className={`flex-1 py-1 rounded-md text-[11px] font-black ${formData.trade_type === 'SELL' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-400'}`}>매도</button>
-            </div>
-          </div>
-          
-          <div className="grid grid-cols-4 gap-1">
-            <input type="text" placeholder="종목명" className={`col-span-3 ${inputBaseStyle} ${phColor}`} value={formData.stock_name} onChange={e => setFormData({...formData, stock_name: e.target.value})} required />
-            <input type="text" placeholder="코드" className={`col-span-1 ${inputBaseStyle} ${phColor}`} value={formData.stock_code} onChange={e => setFormData({...formData, stock_code: e.target.value})} />
-          </div>
-          
-          <div className="grid grid-cols-3 gap-1.5">
-            <input type="number" placeholder="수량" className={`${inputBaseStyle} ${phColor}`} value={formData.quantity} onChange={e => setFormData({...formData, quantity: e.target.value})} required />
-            <input type="number" placeholder="단가" className={`${inputBaseStyle} ${phColor}`} value={formData.unit_price} onChange={e => setFormData({...formData, unit_price: e.target.value})} required />
-            <input type="number" placeholder="수수료" className={`${inputBaseStyle} ${phColor}`} value={formData.fee} onChange={e => setFormData({...formData, fee: e.target.value})} />
-          </div>
-
-          <div className="grid grid-cols-3 gap-1.5">
-            <input type="number" placeholder="세금" className={`${inputBaseStyle} ${phColor}`} value={formData.tax} onChange={e => setFormData({...formData, tax: e.target.value})} />
-            <input type="number" placeholder="수익금액" className={`${inputBaseStyle} ${phColor}`} value={formData.profit} onChange={e => setFormData({...formData, profit: e.target.value})} />
-            <input type="number" placeholder="금액" className="p-2 rounded-lg text-[13px] font-black outline-none border bg-blue-50 text-blue-700 border-blue-200" value={formData.total_amount} onChange={e => setFormData({...formData, total_amount: e.target.value})} />
-          </div>
-
-          <div className="flex gap-1.5">
-            <textarea className={`flex-1 h-[42px] resize-none ${inputBaseStyle} ${phColor}`} value={formData.memo} onChange={e => setFormData({...formData, memo: e.target.value})} placeholder="메모" />
-            <div className={`flex gap-1 ${editingId ? 'w-[100px]' : 'w-[50px]'} transition-all`}>
-              <button type="submit" className={`flex-1 rounded-lg font-black text-white text-[13px] shadow-lg active:scale-95 ${editingId ? 'bg-orange-600' : (formData.trade_type === 'BUY' ? 'bg-red-600' : 'bg-blue-600')}`}>
-                {editingId ? "수정" : "저장"}
-              </button>
-              {editingId && <button type="button" onClick={resetForm} className="flex-1 rounded-lg font-black text-[11px] border border-slate-300">취소</button>}
-            </div>
-          </div>
-        </form>
-      </header>
-
-      <main className="flex-1 flex flex-col min-h-0 min-w-0">
-        <div className="p-1 border-b border-dashed border-slate-300 dark:border-slate-700">
-          <div className="text-sm font-black"><span className="inline-block ml-4">총 수익 :</span><span className={`ml-1 ${totalProfit >= 0 ? 'text-orange-500' : 'text-blue-600'}`}>{totalProfit.toLocaleString()}원</span></div>
-        </div>
-        <div className="flex-1 overflow-y-auto p-3 custom-scrollbar">
-          <div className="flex flex-col gap-2 w-full">
-            {logs.map(log => {
-              const currentPrice = currentPrices[log.stock_code] || 0;
-              //const liveProfitRate = currentPrice > 0 ? ((currentPrice - log.unit_price) / log.unit_price * 100).toFixed(2) : null;
-              return (
-                <div key={log.id} onDoubleClick={() => startEdit(log)} className={`flex items-start p-3 rounded-2xl border transition-all cursor-pointer w-full ${editingId === log.id ? 'border-orange-500 bg-orange-50/10' : (isDarkMode ? (log.trade_type === 'SELL' ? 'bg-slate-700 border-slate-800' : 'bg-[#1e293b] border-slate-800') : (log.trade_type === 'SELL' ? 'bg-slate-200 shadow-sm border-slate-200' : 'bg-white shadow-sm border-slate-200'))}`}>
-                  <div style={{ width: '13%' }} className="flex flex-col text-center mt-1 shrink-0">
-                    <span className="text-[13px] font-bold opacity-70 leading-none">{log.trade_date.substring(0, 4)}</span>
-                    <span className="text-[14px] font-black opacity-80 tracking-tighter mt-0.5">{log.trade_date.substring(5).replace('-', '.')}</span>
-                    {log.stock_code && <span className="text-[10px] font-bold mt-1 px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 opacity-60 truncate">{log.stock_code}</span>}
-                  </div>
-                  
-                  <div style={{ width: '40%' }} className="px-2 min-w-0 flex-1">
-                    <div className="flex items-center gap-1 overflow-hidden">
-                      <div onClick={(e) => openExternalFinance(e, log.stock_name, log.stock_code)} className="font-black text-[16px] tracking-tight truncate text-blue-600 hover:underline">{log.stock_name}</div>
-                      {log.stock_code && <button onClick={(e) => fetchRealTimePrice(e, log)} className="text-[12px] opacity-50 p-0.5">🔍</button>}
-                    </div>
-                    <div className="text-[12px] opacity-70 font-medium break-words leading-tight mt-0.5">{log.memo || '-'}</div>
-                  </div>
-
-                  <div style={{ width: '10%' }} className="text-center mt-1.5 shrink-0">
-                    <span className={`text-[12px] font-black px-1.5 py-0.5 rounded ${log.trade_type === 'BUY' ? 'bg-red-500/10 text-red-500' : 'bg-blue-500/10 text-blue-500'}`}>{log.trade_type === 'BUY' ? '매수' : '매도'}</span>
-                  </div>
-
-                  <div style={{ width: '32%' }} className="text-right shrink-0">
-                    <div className="text-[15px] font-black tracking-tight">{log.total_amount.toLocaleString()}원</div>
-                    <div className="text-[14px] font-bold opacity-70">{log.quantity}주 / {log.unit_price.toLocaleString()}원</div>
-                    {log.profit > 0 ? (
-                      <div className="text-[16px] font-black mt-0.5 text-red-500">{log.profit > 0 ? '+' : ''}{log.profit.toLocaleString()}</div>
-                    ) : null}
-                    {currentPrice > 0 && (
-                      (() => {
-                        const boughtQty = Number(log.quantity) || 0;
-                        const boughtUnit = Number(log.unit_price) || 0;
-                        const investedTotal = Number(log.total_amount) || (boughtQty * boughtUnit);
-                        const currentTotal = boughtQty * currentPrice;
-                        const profitDiff = currentTotal - investedTotal;
-                        const profitDiffPct = investedTotal > 0 ? (profitDiff / investedTotal) * 100 : 0;
-                        const profitClass = profitDiff >= 0 ? 'text-orange-600' : 'text-blue-600';
-                        return (
-                          <div className="mt-1 text-[13px] leading-tight text-right text-slate-600">
-                            【현재】{currentTotal.toLocaleString()}
-                            <br />
-                            【손익】<span className={profitClass}>{profitDiff >= 0 ? '+' : ''}{profitDiff.toLocaleString()}
-                            <br />({profitDiffPct.toFixed(2)}%)</span>
-                          </div>
-                        );
-                      })()
-                    )}
-                  </div>
-
-                  <div className="w-[20px] flex justify-end mt-1.5 shrink-0 ml-1">
-                    <button onClick={(e) => { e.stopPropagation(); openDeleteModal(log.id); }} className="opacity-30 hover:opacity-100 hover:text-red-500 text-xs p-1">✕</button>
-                  </div>
-                </div>
-              );
-            })}
-            {logs.length === 0 && <div className="text-center py-20 opacity-30 font-bold text-sm uppercase">No Records</div>}
-          </div>
-        </div>
-      </main>
-
       <style jsx>{`
         .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
         .custom-scrollbar::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
       `}</style>
     </div>

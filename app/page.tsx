@@ -323,9 +323,6 @@ export default function Home() {
             <img src="/Money.png" alt="현금내역" className="w-8 h-8 rounded-lg shadow-sm"/>
             </Link>
 
-            <Link href="/fund" title="펀드내역" className="flex items-center justify-center hover:opacity-70 transition-opacity">
-            <img src="/Fund.svg" alt="펀드내역" className="w-8 h-8 rounded-lg shadow-sm"/>
-            </Link>
           </div>
           
           <div className="flex items-center gap-3">
