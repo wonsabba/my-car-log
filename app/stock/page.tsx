@@ -389,7 +389,7 @@ export default function Home() {
                 {isLastRowOfYear && (
                   <div className={`flex items-center px-4 py-3 border-t font-black ${isDarkMode ? 'bg-slate-800/80 border-slate-700 text-slate-200' : 'bg-slate-100 border-slate-200 text-slate-700'}`}>
                     <div className={`${gridColumnWidth} text-[11px] text-center border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-300'}`}>
-                      {year} 년 합계
+                      {year}년 합계
                     </div>
                     {currentFundItems.map(item => (
                       <div key={item.column} className={`${gridColumnWidth} text-[13px] text-right pr-2 tracking-tighter border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-300'}`}>
