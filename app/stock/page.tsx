@@ -72,7 +72,6 @@ export default function Home() {
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
 
   const [isInputModalOpen, setIsInputModalOpen] = useState(false);
-  const [isMonthlyModalOpen, setIsMonthlyModalOpen] = useState(false);
   const [alertModal, setAlertModal] = useState<{ isOpen: boolean; msg: string; type?: "info" | "error" }>({ isOpen: false, msg: "" });
 
   const [session, setSession] = useState<any>(null);
@@ -86,17 +85,6 @@ export default function Home() {
   });
   const [editingMonth, setEditingMonth] = useState<string | null>(null);
   const fundTab = activeTab === "maint" ? "maint" : "fuel";
-  const totalAmount = fundRows.reduce((acc, row) => acc + getFundRowTotal(row, FUND_ITEMS.fuel), 0);
-  const totalPensionAmount = fundRows.reduce((acc, row) => acc + getFundRowTotal(row, FUND_ITEMS.maint), 0);
-
-  const monthlyFundTotals = fundRows.reduce((acc, row) => {
-    const month = String(row.F_MON || "").substring(0, 7);
-    if (!month) return acc;
-    const amount = getFundRowTotal(row, FUND_ITEMS.fuel);
-    acc[month] = (acc[month] || 0) + amount;
-    return acc;
-  }, {} as Record<string, number>);
-  const sortedFundMonths = Object.keys(monthlyFundTotals).sort((a, b) => b.localeCompare(a));
 
   const showToast = useCallback((msg: string, type: "success" | "error" = "success") => {
     setToast({ msg, type });
@@ -158,17 +146,6 @@ export default function Home() {
     XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
     XLSX.writeFile(workbook, `${fileName}_${new Date().toISOString().split('T')[0]}.xlsx`);
     showToast("📊 엑셀 다운로드 완료");
-  };
-
-  const downloadMonthlyExcel = () => {
-    if (sortedFundMonths.length === 0) return showAlert("데이터가 없습니다.", "error");
-    const headers = ["월", "배당합계(원)"];
-    const data = sortedFundMonths.map(month => [month, monthlyFundTotals[month]]);
-    const workbook = XLSX.utils.book_new();
-    const worksheet = XLSX.utils.aoa_to_sheet([headers, ...data]);
-    XLSX.utils.book_append_sheet(workbook, worksheet, "월별배당합계");
-    XLSX.writeFile(workbook, `월별_배당합계_${new Date().toISOString().split('T')[0]}.xlsx`);
-    showToast("📊 월별 내역 다운로드 완료");
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -339,7 +316,7 @@ export default function Home() {
         </div>
 
         <div className={`flex p-1 rounded-2xl border ${isDarkMode ? 'bg-[#0f172a] border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
-          <button onClick={() => {setActiveTab("stock"); setIsInputModalOpen(false); setIsMonthlyModalOpen(false); resetForm("fuel");}} className={`flex-1 py-2.5 rounded-xl text-sm font-black transition-all ${activeTab === 'stock' ? (isDarkMode ? 'bg-[#334155] text-white shadow-lg' : 'bg-white text-blue-600 shadow-md') : 'text-slate-500'}`}>주식</button>
+          <button onClick={() => {setActiveTab("stock"); setIsInputModalOpen(false); resetForm("fuel");}} className={`flex-1 py-2.5 rounded-xl text-sm font-black transition-all ${activeTab === 'stock' ? (isDarkMode ? 'bg-[#334155] text-white shadow-lg' : 'bg-white text-blue-600 shadow-md') : 'text-slate-500'}`}>주식</button>
           <button onClick={() => {setActiveTab("fuel"); resetForm("fuel");}} className={`flex-1 py-2.5 rounded-xl text-sm font-black transition-all ${activeTab === 'fuel' ? (isDarkMode ? 'bg-[#334155] text-white shadow-lg' : 'bg-white text-blue-600 shadow-md') : 'text-slate-500'}`}>ISA</button>
           <button onClick={() => {setActiveTab("maint"); resetForm("maint");}} className={`flex-1 py-2.5 rounded-xl text-sm font-black transition-all ${activeTab === 'maint' ? (isDarkMode ? 'bg-[#334155] text-white shadow-lg' : 'bg-white text-blue-600 shadow-md') : 'text-slate-500'}`}>연금펀드</button>
         </div>
@@ -350,23 +327,8 @@ export default function Home() {
       ) : (
       <main className="flex-1 flex flex-col min-h-0 w-full overflow-hidden">
         <div className={`px-5 py-4 border-b flex justify-between items-center shrink-0 ${isDarkMode ? 'bg-[#0f172a] border-slate-800' : 'bg-white border-slate-100'}`}>
-          <div className="flex gap-2 items-center overflow-hidden">
-            {activeTab === 'fuel' ? (
-              <>
-                <span className={`text-[14px] font-black px-2 py-1 rounded-md border whitespace-nowrap ${isDarkMode ? 'bg-orange-900/20 text-orange-400 border-orange-900' : 'bg-orange-50 text-orange-600 border-orange-100'}`}>
-                  {totalAmount.toLocaleString()} 원
-                </span>
-                <button onClick={() => setIsMonthlyModalOpen(true)} className="text-base active:scale-90 transition-transform">📅</button>
-              </>
-            ) : (
-              <span className={`text-[14px] font-black px-2 py-1 rounded-md border ${isDarkMode ? 'bg-orange-900/20 text-orange-400 border-orange-900' : 'bg-orange-50 text-orange-600 border-orange-100'}`}>
-                Total : {totalPensionAmount.toLocaleString()} 원
-              </span>
-            )}
-          </div>
-
           {/* ✅ 신규 버튼과 엑셀 버튼을 하나의 묶음으로 처리하여 나란히 배치 */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="ml-auto flex items-center gap-2 shrink-0">
 
             <button
               onClick={downloadExcel}
@@ -376,8 +338,9 @@ export default function Home() {
             </button>
 
             <button
+              type="button"
               onClick={() => {resetForm(); setIsInputModalOpen(true);}}
-              className="px-3 py-1.5 bg-blue-600 text-white rounded-xl font-black text-[11px] active:scale-95 transition-all shadow-md"
+              className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-black text-white shadow active:scale-95"
             >
               + 신규
             </button>
@@ -408,7 +371,7 @@ export default function Home() {
             return (
               <Fragment key={`${row.F_MON}-${index}`}>
                 <div onDoubleClick={() => openEditModal(row)} title="더블클릭하여 배당액 수정" className={`flex items-center px-4 py-4 cursor-pointer transition-all ${isDarkMode ? 'hover:bg-slate-900/50' : 'hover:bg-slate-50'}`}>
-                  <div className={`${gridColumnWidth} text-[14px] font-black text-center tracking-tighter border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}>
+                  <div className={`${gridColumnWidth} text-[14px] font-black text-center tracking-tighter border-r ${isDarkMode ? 'border-slate-600 text-blue-300' : 'border-slate-400 text-blue-700'}`}>
                     {String(row.F_MON || "").replace(/-/g, '.')}
                   </div>
                   {currentFundItems.map(item => (
@@ -426,7 +389,7 @@ export default function Home() {
                 {isLastRowOfYear && (
                   <div className={`flex items-center px-4 py-3 border-t font-black ${isDarkMode ? 'bg-slate-800/80 border-slate-700 text-slate-200' : 'bg-slate-100 border-slate-200 text-slate-700'}`}>
                     <div className={`${gridColumnWidth} text-[11px] text-center border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-300'}`}>
-                      {year} 서브합계
+                      {year} 년 합계
                     </div>
                     {currentFundItems.map(item => (
                       <div key={item.column} className={`${gridColumnWidth} text-[13px] text-right pr-2 tracking-tighter border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-300'}`}>
@@ -522,34 +485,6 @@ export default function Home() {
               <p className={`text-sm font-bold leading-relaxed ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>{alertModal.msg}</p>
             </div>
             <div className="p-4 pt-0"><button onClick={() => setAlertModal({ isOpen: false, msg: "" })} className={`w-full py-3 rounded-xl font-black text-sm ${isDarkMode ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-800'}`}>확인</button></div>
-          </div>
-        </div>
-      )}
-
-      {isMonthlyModalOpen && activeTab !== "stock" && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className={`w-full max-w-sm rounded-3xl shadow-2xl flex flex-col max-h-[80vh] ${isDarkMode ? 'bg-[#111c3a] border-[#1e2e56] border' : 'bg-white border-slate-200 border'}`}>
-            <div className={`p-5 border-b flex justify-between items-center ${isDarkMode ? 'border-slate-700' : 'border-slate-100'}`}>
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg font-black tracking-tight">월별 배당합계</h2>
-                <button
-                  onClick={downloadMonthlyExcel}
-                  className={`p-1 rounded-md transition-all active:scale-90 ${isDarkMode ? 'hover:bg-slate-800' : 'hover:bg-slate-100'}`}
-                  title="월별 엑셀 다운로드"
-                >
-                  📊
-                </button>
-              </div>
-              <button onClick={() => setIsMonthlyModalOpen(false)} className="text-sm font-bold">닫기 ✕</button>
-            </div>
-            <div className="p-5 overflow-y-auto space-y-3 custom-scrollbar">
-              {sortedFundMonths.map(month => (
-                <div key={month} className={`flex justify-between items-center p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/50`}>
-                  <span className="text-sm font-black text-blue-500">{month}</span>
-                  <span className="text-sm font-black text-blue-500">{monthlyFundTotals[month].toLocaleString()} 원</span>
-                </div>
-              ))}
-            </div>
           </div>
         </div>
       )}
