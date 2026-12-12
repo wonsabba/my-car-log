@@ -100,7 +100,6 @@ export default function HouseholdLedger({ className = "h-screen" }: { className?
 
       <header className="p-2 border-b border-slate-100 flex justify-between items-center bg-white sticky top-0 z-20 shrink-0">
         <div className="flex items-center gap-4">
-          <h1 className="text-2xl font-black text-black-600 tracking-tighter">🏠 House</h1>
           <Link href="/" className="text-slate-300 hover:text-slate-800 transition-colors">
             <img src="/GV80.jpg" alt="Icon" className="w-7 h-7 inline-block rounded-md" />
           </Link>

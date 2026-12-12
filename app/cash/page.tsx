@@ -286,62 +286,60 @@ export function CashbookPage({ className = "h-screen" }: { className?: string })
 
       <div className="flex-none">
         <div className="flex justify-between items-center mb-2 py-1">
-        <h1 className="text-xl font-black text-blue-500">
-          💰 <span className={`text-xl font-black ${totalBalance >= 0 ? 'text-blue-600' : 'text-red-500'}`}>
-              {totalBalance.toLocaleString()}
-              </span></h1>
-        <div className="flex gap-2">
-
-          {/* [수정] 차계부 링크 - 배경/외곽선 없이 아이콘만 배치 */}
-          <Link 
-            href="https://my-car-log.vercel.app" 
-            className="flex items-center justify-center transition-opacity hover:opacity-70" // 호버 시 살짝 투명해지는 효과
-            title="주유 관리 바로가기"
-          >
-            {/* src 경로: '/GV80.jpg' (public 폴더 기준) */}
-            {/* 크기: w-9 h-7로 직사각형 비율을 유지하면서 옆 버튼들과 높이를 맞춥니다. */}
-            <img 
-              src="/GV80.jpg" 
-              alt="GV80" 
-              className="w-10 h-10 rounded-lg object-cover shadow-sm border border-gray-100" // rounded-lg로 모서리만 부드럽게
-            />
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link
+              href="https://my-car-log.vercel.app"
+              className="flex items-center justify-center transition-opacity hover:opacity-70"
+              title="주유 관리 바로가기"
+            >
+              <img
+                src="/GV80.jpg"
+                alt="GV80"
+                className="w-7 h-7 rounded-lg object-cover shadow-sm border border-gray-100"
+              />
+            </Link>
+            <h1 className="whitespace-nowrap text-lg font-black text-blue-500">
+              💰 <span className={`text-lg font-black ${totalBalance >= 0 ? 'text-blue-600' : 'text-red-500'}`}>
+                {totalBalance.toLocaleString()}
+              </span>
+            </h1>
+          </div>
+          <div className="flex gap-2">
 
           {/* 엑셀 다운로드 버튼 */}
           <button 
             onClick={downloadExcel}
-            className="w-10 h-10 bg-green-100 text-green-600 rounded-lg hover:bg-green-600 hover:text-white transition-all flex items-center justify-center shadow-sm border border-green-300"
+            className="w-7 h-7 bg-green-100 text-green-600 rounded-lg hover:bg-green-600 hover:text-white transition-all flex items-center justify-center shadow-sm border border-green-300"
             title="엑셀 다운로드"
           >
             {/* leading-none을 주어 이모지 자체의 줄간격을 없앱니다. */}
-            <span className="text-2xl leading-none">📊</span> 
+            <span className="text-xl leading-none">📊</span> 
           </button>
 
           {/* [추가] 통계 버튼 */}
           <button 
             onClick={() => setIsStatsModalOpen(true)}
-            className="w-10 h-10 bg-indigo-100 text-indigo-600 rounded-lg hover:bg-indigo-600 hover:text-white transition-all shadow-sm border border-indigo-200"
+            className="w-7 h-7 bg-indigo-100 text-indigo-600 rounded-lg hover:bg-indigo-600 hover:text-white transition-all shadow-sm border border-indigo-200"
             title="월별 통계"
           >
-            <span className="text-2xl leading-none">📈</span>
+            <span className="text-xl leading-none">📈</span>
           </button>
 
           <button 
             onClick={() => setIsCategoryModalOpen(true)} 
             // flex, items-center, justify-center가 핵심입니다.
-            className="w-10 h-10 bg-gray-600 rounded-lg hover:bg-gray-700 flex items-center justify-center transition-colors"
+            className="w-7 h-7 bg-gray-600 rounded-lg hover:bg-gray-700 flex items-center justify-center transition-colors"
           >
             {/* leading-none은 이모지 주변의 보이지 않는 줄간격을 0으로 만듭니다. */}
-            <span className="text-2xl leading-none flex">⚙️</span>
+            <span className="text-xl leading-none flex">⚙️</span>
           </button>
 
           <button 
             onClick={() => { resetForm(); setIsModalOpen(true); }} 
-            className="bg-blue-600 text-white px-4 py-2 rounded-lg font-bold text-sm shadow-md">+ NEW
+            className="bg-blue-600 text-white px-3 py-1.5 rounded-lg font-bold text-xs shadow-md">+ NEW
           </button>
+          </div>
         </div>
-        
-      </div>
 
       {/* 2. [수정] 목록 헤더 바로 위에 잔액 표시 */}
       <div className="flex justify-between items-end mb-2 px-1">

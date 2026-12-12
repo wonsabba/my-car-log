@@ -28,7 +28,7 @@ export default function HomeTabs() {
                 : "border-transparent text-slate-400 hover:text-slate-700"
             }`}
           >
-            Home
+            House
           </button>
           <button
             type="button"
