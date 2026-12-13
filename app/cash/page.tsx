@@ -25,7 +25,13 @@ interface CashLog {
 }
 
 //메타데이터 설정 (app/layout.tsx로 이동)
-export function CashbookPage({ className = "h-screen" }: { className?: string }) {
+export function CashbookPage({
+  className = "h-screen",
+  showMainShortcut = true,
+}: {
+  className?: string;
+  showMainShortcut?: boolean;
+}) {
   const [logs, setLogs] = useState<CashLog[]>([]);//내역 상태
   const [categories, setCategories] = useState<Category[]>([]);//카테고리 상태
   const [loading, setLoading] = useState(true);//로딩 상태
@@ -287,17 +293,19 @@ export function CashbookPage({ className = "h-screen" }: { className?: string })
       <div className="flex-none">
         <div className="flex justify-between items-center mb-2 py-1">
           <div className="flex items-center gap-2">
-            <Link
-              href="https://my-car-log.vercel.app"
-              className="flex items-center justify-center transition-opacity hover:opacity-70"
-              title="주유 관리 바로가기"
-            >
-              <img
-                src="/GV80.jpg"
-                alt="GV80"
-                className="w-7 h-7 rounded-lg object-cover shadow-sm border border-gray-100"
-              />
-            </Link>
+            {showMainShortcut && (
+              <Link
+                href="https://my-car-log.vercel.app"
+                className="flex items-center justify-center transition-opacity hover:opacity-70"
+                title="주유 관리 바로가기"
+              >
+                <img
+                  src="/GV80.jpg"
+                  alt="GV80"
+                  className="w-7 h-7 rounded-lg object-cover shadow-sm border border-gray-100"
+                />
+              </Link>
+            )}
             <h1 className="whitespace-nowrap text-lg font-black text-blue-500">
               💰 <span className={`text-lg font-black ${totalBalance >= 0 ? 'text-blue-600' : 'text-red-500'}`}>
                 {totalBalance.toLocaleString()}

@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "../../utils/supabase";
-import Link from "next/link";
 
 export default function HouseholdLedger({ className = "h-screen" }: { className?: string }) {
   const [session, setSession] = useState<any>(null);
@@ -98,12 +97,7 @@ export default function HouseholdLedger({ className = "h-screen" }: { className?
     <div className={`flex flex-col ${className} bg-white max-w-[760px] mx-auto border-x border-slate-200 font-sans relative shadow-2xl overflow-hidden`}>
       {toast && <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 px-6 py-2 rounded-full shadow-xl bg-slate-800 text-white font-bold text-xs">{toast.msg}</div>}
 
-      <header className="p-2 border-b border-slate-100 flex justify-between items-center bg-white sticky top-0 z-20 shrink-0">
-        <div className="flex items-center gap-4">
-          <Link href="/" className="text-slate-300 hover:text-slate-800 transition-colors">
-            <img src="/GV80.jpg" alt="Icon" className="w-7 h-7 inline-block rounded-md" />
-          </Link>
-        </div>
+      <header className="p-2 border-b border-slate-100 flex justify-end items-center bg-white sticky top-0 z-20 shrink-0">
         <div className="flex gap-2">
           <button onClick={handleReset} className="bg-slate-900 text-white px-4 py-2 rounded-xl text-xs font-black shadow-lg active:scale-95">🔄 초기화</button>
           <button onClick={() => { cancelEdit(); setIsAdding(true); }} className="bg-slate-900 text-white px-4 py-2 rounded-xl text-xs font-black shadow-lg active:scale-95">[+] 신규 항목</button>
