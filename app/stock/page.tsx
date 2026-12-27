@@ -9,27 +9,26 @@ import StockLedger from "./StockLedger";
 type FundAmount = number | string | null;
 type FundColumn = "F01" | "F02" | "F03" | "F04" | "F05" | "F07" | "F08" | "F09" | "F10";
 type FundItem = { column: FundColumn; label: string };
+type FundDetail = Record<string, unknown> & { fd_cd: string };
+type FundDetailForm = {
+  fd_nm: string;
+  fd_cnt: string;
+  fd_in_amt: string;
+  fd_mon_amt: string;
+  fd_desc: string;
+};
 type FundFormData = {
   dividend_month: string;
   fund_column: FundColumn;
   amount_krw: string;
 };
 
-const FUND_ITEMS: Record<"fuel" | "maint", FundItem[]> = {
-  fuel: [
-    { column: "F01", label: "ACE 미국10년국채액티브(H)" },
-    { column: "F02", label: "KODEX 한국부동산리츠인프라" },
-    { column: "F03", label: "TIGER 미국S&P500" },
-    { column: "F04", label: "TIGER 미국배당다우존스" },
-    { column: "F05", label: "TIGER 은행고배당플러스TOP10" }
-  ],
-  maint: [
-    { column: "F07", label: "ACE KRX금현물" },
-    { column: "F08", label: "KODEX 미국10년국채액티브(H)" },
-    { column: "F09", label: "KODEX 미국S&P500" },
-    { column: "F10", label: "TIGER 미국S&P500" }
-  ]
+const FUND_CODES: Record<"fuel" | "maint", FundColumn[]> = {
+  fuel: ["F01", "F02", "F03", "F04", "F05"],
+  maint: ["F07", "F08", "F09", "F10"]
 };
+
+const FUND_LABEL_KEYS = ["FD_NM", "fd_nm", "fund_name", "fund_nm", "name", "title", "label"];
 
 const isFundColumn = (value: string): value is FundColumn =>
   value === "F01" || value === "F02" || value === "F03" || value === "F04" || value === "F05" ||
@@ -65,13 +64,47 @@ const getCurrentMonth = () => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 };
 
+const getFundLabel = (detail: FundDetail | undefined, column: FundColumn) => {
+  if (!detail) return column;
+  for (const key of FUND_LABEL_KEYS) {
+    const value = detail[key];
+    if (value !== null && value !== undefined && String(value).trim() !== "") return String(value);
+  }
+  return column;
+};
+
+const buildFundItems = (tab: "fuel" | "maint", details: FundDetail[]): FundItem[] =>
+  FUND_CODES[tab].map(column => {
+    const detail = details.find(item => item.fd_cd === column);
+    return { column, label: getFundLabel(detail, column) };
+  });
+
+const getDetailValue = (detail: FundDetail | undefined, keys: string[]) => {
+  if (!detail) return "";
+  for (const key of keys) {
+    const value = detail[key];
+    if (value !== null && value !== undefined) return String(value);
+  }
+  return "";
+};
+
 export default function Home() {
   const [activeTab, setActiveTab] = useState<"stock" | "fuel" | "maint">("stock");
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [fundRows, setFundRows] = useState<FundRow[]>([]);
+  const [fundDetails, setFundDetails] = useState<FundDetail[]>([]);
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
 
   const [isInputModalOpen, setIsInputModalOpen] = useState(false);
+  const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
+  const [detailFdCd, setDetailFdCd] = useState<FundColumn | null>(null);
+  const [detailForm, setDetailForm] = useState<FundDetailForm>({
+    fd_nm: "",
+    fd_cnt: "",
+    fd_in_amt: "",
+    fd_mon_amt: "",
+    fd_desc: ""
+  });
   const [alertModal, setAlertModal] = useState<{ isOpen: boolean; msg: string; type?: "info" | "error" }>({ isOpen: false, msg: "" });
 
   const [session, setSession] = useState<any>(null);
@@ -121,6 +154,22 @@ export default function Home() {
     return true;
   }, [showToast]);
 
+  const fetchFundDetails = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("fund_dtl")
+      .select("*");
+    if (error) {
+      setFundDetails([]);
+      showToast(`펀드 상세 조회 실패: ${error.message}`, "error");
+      return false;
+    }
+    setFundDetails((data ?? []).map(row => ({
+      ...row,
+      fd_cd: String(row.FD_CD ?? row.fd_cd ?? "")
+    })) as FundDetail[]);
+    return true;
+  }, [showToast]);
+
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => setSession(session));
     supabase.auth.onAuthStateChange((_event, session) => setSession(session));
@@ -130,13 +179,14 @@ export default function Home() {
     if (!session || activeTab === "stock") return;
     const loadRows = async () => {
       await fetchFundRows();
+      await fetchFundDetails();
     };
     void loadRows();
-  }, [session, activeTab, fetchFundRows]);
+  }, [session, activeTab, fetchFundRows, fetchFundDetails]);
 
   const downloadExcel = () => {
     if (fundRows.length === 0) return showAlert("데이터가 없습니다.", "error");
-    const items = FUND_ITEMS[fundTab];
+    const items = buildFundItems(fundTab, fundDetails);
     const headers = ["배당월", ...items.map(item => item.label)];
     const data = fundRows.map(row => [String(row.F_MON || "").replace(/-/g, '.'), ...items.map(item => row[item.column])]);
     const workbook = XLSX.utils.book_new();
@@ -152,7 +202,7 @@ export default function Home() {
     e.preventDefault();
     const month = fundFormData.dividend_month;
     const amount = Number(fundFormData.amount_krw);
-    const items = FUND_ITEMS[fundTab];
+    const items = buildFundItems(fundTab, fundDetails);
     if (
       !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) ||
       fundFormData.amount_krw.trim() === "" ||
@@ -235,15 +285,16 @@ export default function Home() {
   };
 
   const resetForm = (tab: "fuel" | "maint" = fundTab) => {
+    const items = buildFundItems(tab, fundDetails);
     setEditingMonth(null);
     setFundFormData({
       dividend_month: getCurrentMonth(),
-      fund_column: FUND_ITEMS[tab][0].column,
+      fund_column: items[0]?.column ?? "F01",
       amount_krw: ""
     });
   };
 
-  const openEditModal = (row: FundRow, column: FundColumn = FUND_ITEMS[fundTab][0].column) => {
+  const openEditModal = (row: FundRow, column: FundColumn = buildFundItems(fundTab, fundDetails)[0]?.column ?? "F01") => {
     const month = String(row.F_MON || "").slice(0, 7);
     setEditingMonth(month);
     setFundFormData({
@@ -252,6 +303,83 @@ export default function Home() {
       amount_krw: row[column] === null ? "" : String(row[column] ?? "")
     });
     setIsInputModalOpen(true);
+  };
+
+  const openFundDetailModal = (column: FundColumn) => {
+    const detail = fundDetails.find(item => item.fd_cd === column);
+    setDetailFdCd(column);
+    setDetailForm({
+      fd_nm: getDetailValue(detail, ["FD_NM", "fd_nm", "fund_name", "fund_nm", "name", "title", "label"]),
+      fd_cnt: getDetailValue(detail, ["FD_CNT", "fd_cnt", "fd_qty", "fund_qty", "fd_shr", "invest_qty", "quantity"]),
+      fd_in_amt: getDetailValue(detail, ["FD_IN_AMT", "fd_in_amt", "fd_amt", "fd_amount", "fund_amount", "amount", "investment_amount"]),
+      fd_mon_amt: getDetailValue(detail, ["FD_MON_AMT", "fd_mon_amt", "monthly_amount", "fund_monthly_amount"]),
+      fd_desc: getDetailValue(detail, ["FD_DESC", "fd_desc", "fd_description", "fund_desc", "description", "memo"])
+    });
+    setIsDetailModalOpen(true);
+  };
+
+  const closeFundDetailModal = () => {
+    setIsDetailModalOpen(false);
+    setDetailFdCd(null);
+    setDetailForm({ fd_nm: "", fd_cnt: "", fd_in_amt: "", fd_mon_amt: "", fd_desc: "" });
+  };
+
+  const saveFundDetail = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!detailFdCd) return;
+
+    if (detailForm.fd_nm.trim() === "") {
+      showToast("펀드 명칭을 입력해주세요.", "error");
+      return;
+    }
+
+    const existing = fundDetails.find(item => item.fd_cd === detailFdCd);
+    const payload = {
+      FD_CD: detailFdCd,
+      FD_NM: detailForm.fd_nm.trim(),
+      FD_CNT: detailForm.fd_cnt.trim() === "" ? null : Number(detailForm.fd_cnt),
+      FD_IN_AMT: detailForm.fd_in_amt.trim() === "" ? null : Number(detailForm.fd_in_amt),
+      FD_MON_AMT: detailForm.fd_mon_amt.trim() === "" ? null : Number(detailForm.fd_mon_amt),
+      FD_DESC: detailForm.fd_desc.trim()
+    };
+
+    if ((detailForm.fd_cnt.trim() !== "" && !Number.isFinite(payload.FD_CNT)) ||
+        (detailForm.fd_in_amt.trim() !== "" && !Number.isFinite(payload.FD_IN_AMT)) ||
+        (detailForm.fd_mon_amt.trim() !== "" && !Number.isFinite(payload.FD_MON_AMT))) {
+      showToast("투자수와 금액은 숫자로 입력해주세요.", "error");
+      return;
+    }
+
+    const { error } = existing
+      ? await supabase.from("fund_dtl").update(payload).eq("FD_CD", detailFdCd)
+      : await supabase.from("fund_dtl").insert([payload]);
+
+    if (error) {
+      if (error.code === "42501" || error.code === "PGRST301" || error.message?.toLowerCase().includes("not authorized")) {
+        showToast("인증 또는 저장 권한이 없습니다. 로그인 상태와 Supabase RLS 정책을 확인해주세요.", "error");
+      } else if (error.code === "PGRST204" && /'[^']+' column/.test(error.message)) {
+        showToast("펀드 상세 테이블 컬럼이 실제 스키마와 일치하지 않습니다. FD_CD, FD_NM, FD_CNT, FD_IN_AMT, FD_MON_AMT, FD_DESC를 확인해주세요.", "error");
+      } else {
+        showToast(`펀드 상세 저장 실패: ${error.message}`, "error");
+      }
+      return;
+    }
+
+    await fetchFundDetails();
+    closeFundDetailModal();
+    showToast("펀드 상세 정보 저장 완료");
+  };
+
+  const deleteFundDetail = async () => {
+    if (!detailFdCd || !fundDetails.some(item => item.fd_cd === detailFdCd)) return;
+    const { error } = await supabase.from("fund_dtl").delete().eq("FD_CD", detailFdCd);
+    if (error) {
+      showToast(`펀드 상세 삭제 실패: ${error.message}`, "error");
+      return;
+    }
+    await fetchFundDetails();
+    closeFundDetailModal();
+    showToast("펀드 상세 정보 삭제 완료");
   };
 
   if (!session) {
@@ -269,7 +397,7 @@ export default function Home() {
     );
   }
 
-  const currentFundItems = FUND_ITEMS[fundTab];
+  const currentFundItems = buildFundItems(fundTab, fundDetails);
   const gridColumnWidth = fundTab === "fuel" ? "w-[14.2857%]" : "w-1/6";
   const currentFundTotals = currentFundItems.map(item => ({
     column: item.column,
@@ -352,9 +480,15 @@ export default function Home() {
         <div className={`px-4 py-2 flex border-b text-[14px] font-black tracking-tight ${isDarkMode ? 'bg-[#1e293b]/50 border-slate-500 text-slate-300' : 'bg-slate-80 border-slate-300 text-slate-600'}`}>
           <div className={`${gridColumnWidth} text-center border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}>배당월</div>
           {currentFundItems.map(item => (
-            <div key={item.column} className={`${gridColumnWidth} text-right pr-2 border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}>
+            <button
+              type="button"
+              key={item.column}
+              onClick={() => openFundDetailModal(item.column)}
+              title={`${item.label} 상세정보 관리`}
+              className={`${gridColumnWidth} truncate text-right pr-2 border-r font-black hover:text-blue-500 ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}
+            >
               {item.label}
-            </div>
+            </button>
           ))}
           <div className={`${gridColumnWidth} text-right pr-2`}>
             월 합계
@@ -422,6 +556,118 @@ export default function Home() {
           </div>
         </div>
       </main>
+      )}
+
+      {isDetailModalOpen && detailFdCd && (
+        <div
+          className="fixed inset-0 z-[105] flex items-center justify-center bg-black/70 p-4 backdrop-blur-md"
+          onClick={closeFundDetailModal}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="fund-detail-title"
+            className={`w-full max-w-lg max-h-[85vh] overflow-y-auto p-6 rounded-[32px] shadow-2xl border ${isDarkMode ? 'bg-[#111c3a] border-[#1e2e56]' : 'bg-white border-slate-200'}`}
+            onClick={event => event.stopPropagation()}
+          >
+            <div className="flex justify-between items-center mb-5">
+              <div>
+                <p className="text-[11px] font-bold opacity-50">펀드 상세정보</p>
+                <h2 id="fund-detail-title" className={`text-xl font-black ${isDarkMode ? 'text-white' : 'text-slate-800'}`}>
+                  {detailFdCd}
+                </h2>
+              </div>
+              <button type="button" onClick={closeFundDetailModal} className="text-slate-500 text-lg">✕</button>
+            </div>
+
+            <form onSubmit={saveFundDetail} className="space-y-3">
+              <div>
+                <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">펀드 코드 (fd_cd)</label>
+                <input
+                  type="text"
+                  value={detailFdCd}
+                  readOnly
+                  onFocus={event => event.target.select()}
+                  className={`p-3 border rounded-2xl w-full font-bold outline-none ${isDarkMode ? 'bg-slate-800 border-slate-700 text-slate-300' : 'bg-slate-100 border-slate-300 text-slate-600'}`}
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">펀드 명칭</label>
+                <input
+                  type="text"
+                  value={detailForm.fd_nm}
+                  autoFocus
+                  onFocus={event => event.target.select()}
+                  onChange={event => setDetailForm(current => ({ ...current, fd_nm: event.target.value }))}
+                  placeholder="펀드 명칭을 입력하세요"
+                  className={`p-3 border rounded-2xl w-full font-bold outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-800 placeholder-slate-400'}`}
+                  required
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">투자수</label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={detailForm.fd_cnt}
+                    onFocus={event => event.target.select()}
+                    onChange={event => setDetailForm(current => ({ ...current, fd_cnt: event.target.value }))}
+                    placeholder="0"
+                    className={`p-3 border rounded-2xl w-full font-bold outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-800 placeholder-slate-400'}`}
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">투자금액 (원)</label>
+                  <input
+                    type="number"
+                    step="1"
+                    value={detailForm.fd_in_amt}
+                    onFocus={event => event.target.select()}
+                    onChange={event => setDetailForm(current => ({ ...current, fd_in_amt: event.target.value }))}
+                    placeholder="0"
+                    className={`p-3 border rounded-2xl w-full font-bold outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-800 placeholder-slate-400'}`}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">월간투자액 (원)</label>
+                <input
+                  type="number"
+                  step="1"
+                  value={detailForm.fd_mon_amt}
+                  onFocus={event => event.target.select()}
+                  onChange={event => setDetailForm(current => ({ ...current, fd_mon_amt: event.target.value }))}
+                  placeholder="0"
+                  className={`p-3 border rounded-2xl w-full font-bold outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-800 placeholder-slate-400'}`}
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">설명</label>
+                <textarea
+                  rows={4}
+                  value={detailForm.fd_desc}
+                  onFocus={event => event.target.select()}
+                  onChange={event => setDetailForm(current => ({ ...current, fd_desc: event.target.value }))}
+                  placeholder="펀드 설명을 입력하세요"
+                  className={`resize-y p-3 border rounded-2xl w-full font-bold outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-800 placeholder-slate-400'}`}
+                />
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                {fundDetails.some(item => item.fd_cd === detailFdCd) && (
+                  <button type="button" onClick={deleteFundDetail} className="flex-1 py-4 bg-red-600 text-white rounded-2xl font-black">
+                    삭제
+                  </button>
+                )}
+                <button type="submit" className="flex-1 py-4 bg-blue-600 text-white rounded-2xl font-black shadow-xl">
+                  저장
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {isInputModalOpen && activeTab !== "stock" && (
