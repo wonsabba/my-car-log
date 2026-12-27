@@ -20,6 +20,7 @@ export default function StockLedger({ embedded = false, darkMode, onToggleDarkMo
   const [logs, setLogs] = useState<any[]>([]);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
+  const [isFormReadOnly, setIsFormReadOnly] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
   const [session, setSession] = useState<any>(null);
 
@@ -44,6 +45,13 @@ export default function StockLedger({ embedded = false, darkMode, onToggleDarkMo
   });
 
   const phColor = isDarkMode ? "placeholder-slate-400" : "placeholder-slate-500";
+  const formatNumberForDisplay = (value: string) => {
+    if (value.trim() === "") return "";
+    const number = Number(value);
+    return Number.isFinite(number)
+      ? number.toLocaleString("ko-KR", { maximumFractionDigits: 2 })
+      : value;
+  };
   
   // ✅ 모든 입력창 스타일 통일 변수
   const inputBaseStyle = `p-2 rounded-lg text-[13px] font-bold outline-none border transition-all ${
@@ -120,6 +128,26 @@ export default function StockLedger({ embedded = false, darkMode, onToggleDarkMo
   }, [formData.quantity, formData.unit_price, formData.fee, formData.tax, formData.trade_type]);
 
   const startEdit = (log: any) => {
+    setIsFormReadOnly(false);
+    setEditingId(log.id);
+    setIsFormModalOpen(true);
+    setFormData({
+      trade_date: log.trade_date,
+      stock_name: log.stock_name,
+      stock_code: log.stock_code || "",
+      trade_type: log.trade_type,
+      quantity: log.quantity.toString(),
+      unit_price: log.unit_price.toString(),
+      fee: log.fee?.toString() || "0",
+      tax: log.tax?.toString() || "0",
+      total_amount: log.total_amount.toString(),
+      profit: log.profit?.toString() || "0",
+      memo: log.memo || ""
+    });
+  };
+
+  const openView = (log: any) => {
+    setIsFormReadOnly(true);
     setEditingId(log.id);
     setIsFormModalOpen(true);
     setFormData({
@@ -156,6 +184,7 @@ export default function StockLedger({ embedded = false, darkMode, onToggleDarkMo
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isFormReadOnly) return;
     const payload = { ...formData, quantity: Number(formData.quantity), unit_price: Number(formData.unit_price), fee: Number(formData.fee), tax: Number(formData.tax), total_amount: Number(formData.total_amount), profit: Number(formData.profit) };
     const { error } = editingId ? await supabase.from("stock_logs").update(payload).eq("id", editingId) : await supabase.from("stock_logs").insert([payload]);
     if (!error) { showToast("저장 완료"); resetForm(); fetchLogs(); }
@@ -164,6 +193,7 @@ export default function StockLedger({ embedded = false, darkMode, onToggleDarkMo
   const resetForm = () => {
     setEditingId(null);
     setIsFormModalOpen(false);
+    setIsFormReadOnly(false);
     setFormData({ trade_date: new Date().toISOString().split('T')[0], stock_name: "", stock_code: "", trade_type: "BUY", quantity: "", unit_price: "", fee: "", tax: "", total_amount: "", profit: "", memo: "" });
   };
 
@@ -203,43 +233,52 @@ export default function StockLedger({ embedded = false, darkMode, onToggleDarkMo
           >
             <div className="mb-3 flex items-center justify-between">
               <h2 id="stock-form-title" className="text-lg font-black">
-                {editingId ? "거래 수정" : "신규 거래"}
+                {isFormReadOnly ? "거래 상세" : editingId ? "거래 수정" : "신규 거래"}
               </h2>
               <button type="button" onClick={resetForm} aria-label="닫기" className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">✕</button>
             </div>
             <form onSubmit={handleSave} className={`space-y-2 p-3 rounded-2xl border transition-all ${editingId ? 'bg-orange-950/10 border-orange-800' : (isDarkMode ? 'bg-[#0f172a]/50 border-slate-700' : 'bg-slate-00 border-slate-200')}`}>
               <div className="grid grid-cols-2 gap-1">
-                <input type="date" className={inputBaseStyle} value={formData.trade_date} onChange={e => setFormData({...formData, trade_date: e.target.value})} required />
+                <input type="date" disabled={isFormReadOnly} className={`${inputBaseStyle} disabled:opacity-70`} value={formData.trade_date} onChange={e => setFormData({...formData, trade_date: e.target.value})} required />
                 <div className={`flex p-0.5 rounded-lg border ${isDarkMode ? 'bg-[#1e293b] border-slate-700' : 'bg-white border-slate-300'}`}>
-                  <button type="button" onClick={() => setFormData({...formData, trade_type: 'BUY'})} className={`flex-1 py-1 rounded-md text-[11px] font-black ${formData.trade_type === 'BUY' ? 'bg-red-600 text-white shadow-sm' : 'text-slate-400'}`}>매수</button>
-                  <button type="button" onClick={() => setFormData({...formData, trade_type: 'SELL'})} className={`flex-1 py-1 rounded-md text-[11px] font-black ${formData.trade_type === 'SELL' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-400'}`}>매도</button>
+                  <button type="button" disabled={isFormReadOnly} onClick={() => setFormData({...formData, trade_type: 'BUY'})} className={`flex-1 py-1 rounded-md text-[11px] font-black ${formData.trade_type === 'BUY' ? 'bg-red-600 text-white shadow-sm' : 'text-slate-400'}`}>매수</button>
+                  <button type="button" disabled={isFormReadOnly} onClick={() => setFormData({...formData, trade_type: 'SELL'})} className={`flex-1 py-1 rounded-md text-[11px] font-black ${formData.trade_type === 'SELL' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-400'}`}>매도</button>
                 </div>
               </div>
 
               <div className="grid grid-cols-4 gap-1">
-                <input type="text" placeholder="종목명" className={`col-span-3 ${inputBaseStyle} ${phColor}`} value={formData.stock_name} onChange={e => setFormData({...formData, stock_name: e.target.value})} required />
-                <input type="text" placeholder="코드" className={`col-span-1 ${inputBaseStyle} ${phColor}`} value={formData.stock_code} onChange={e => setFormData({...formData, stock_code: e.target.value})} />
+                <input type="text" disabled={isFormReadOnly} placeholder="종목명" className={`col-span-3 ${inputBaseStyle} ${phColor} disabled:opacity-70`} value={formData.stock_name} onChange={e => setFormData({...formData, stock_name: e.target.value})} required />
+                <input type="text" disabled={isFormReadOnly} placeholder="코드" className={`col-span-1 ${inputBaseStyle} ${phColor} disabled:opacity-70`} value={formData.stock_code} onChange={e => setFormData({...formData, stock_code: e.target.value})} />
               </div>
 
               <div className="grid grid-cols-3 gap-1.5">
-                <input type="number" placeholder="수량" className={`${inputBaseStyle} ${phColor}`} value={formData.quantity} onChange={e => setFormData({...formData, quantity: e.target.value})} required />
-                <input type="number" placeholder="단가" className={`${inputBaseStyle} ${phColor}`} value={formData.unit_price} onChange={e => setFormData({...formData, unit_price: e.target.value})} required />
-                <input type="number" placeholder="수수료" className={`${inputBaseStyle} ${phColor}`} value={formData.fee} onChange={e => setFormData({...formData, fee: e.target.value})} />
+                <input type={isFormReadOnly ? "text" : "number"} disabled={isFormReadOnly} placeholder="수량" className={`${inputBaseStyle} ${phColor} disabled:opacity-70`} value={isFormReadOnly ? formatNumberForDisplay(formData.quantity) : formData.quantity} onChange={e => setFormData({...formData, quantity: e.target.value})} required />
+                <input type={isFormReadOnly ? "text" : "number"} disabled={isFormReadOnly} placeholder="단가" className={`${inputBaseStyle} ${phColor} disabled:opacity-70`} value={isFormReadOnly ? formatNumberForDisplay(formData.unit_price) : formData.unit_price} onChange={e => setFormData({...formData, unit_price: e.target.value})} required />
+                <input type={isFormReadOnly ? "text" : "number"} disabled={isFormReadOnly} placeholder="수수료" className={`${inputBaseStyle} ${phColor} disabled:opacity-70`} value={isFormReadOnly ? formatNumberForDisplay(formData.fee) : formData.fee} onChange={e => setFormData({...formData, fee: e.target.value})} />
               </div>
 
               <div className="grid grid-cols-3 gap-1.5">
-                <input type="number" placeholder="세금" className={`${inputBaseStyle} ${phColor}`} value={formData.tax} onChange={e => setFormData({...formData, tax: e.target.value})} />
-                <input type="number" placeholder="수익금액" className={`${inputBaseStyle} ${phColor}`} value={formData.profit} onChange={e => setFormData({...formData, profit: e.target.value})} />
-                <input type="number" placeholder="금액" className="p-2 rounded-lg text-[13px] font-black outline-none border bg-blue-50 text-blue-700 border-blue-200" value={formData.total_amount} onChange={e => setFormData({...formData, total_amount: e.target.value})} />
+                <input type={isFormReadOnly ? "text" : "number"} disabled={isFormReadOnly} placeholder="세금" className={`${inputBaseStyle} ${phColor} disabled:opacity-70`} value={isFormReadOnly ? formatNumberForDisplay(formData.tax) : formData.tax} onChange={e => setFormData({...formData, tax: e.target.value})} />
+                <input type={isFormReadOnly ? "text" : "number"} disabled={isFormReadOnly} placeholder="수익금액" className={`${inputBaseStyle} ${phColor} disabled:opacity-70`} value={isFormReadOnly ? formatNumberForDisplay(formData.profit) : formData.profit} onChange={e => setFormData({...formData, profit: e.target.value})} />
+                <input type={isFormReadOnly ? "text" : "number"} disabled={isFormReadOnly} placeholder="금액" className="p-2 rounded-lg text-[13px] font-black outline-none border bg-blue-50 text-blue-700 border-blue-200 disabled:opacity-70" value={isFormReadOnly ? formatNumberForDisplay(formData.total_amount) : formData.total_amount} onChange={e => setFormData({...formData, total_amount: e.target.value})} />
               </div>
 
               <div className="flex gap-1.5">
-                <textarea className={`flex-1 h-[42px] resize-none ${inputBaseStyle} ${phColor}`} value={formData.memo} onChange={e => setFormData({...formData, memo: e.target.value})} placeholder="메모" />
+                <textarea disabled={isFormReadOnly} className={`flex-1 h-[42px] resize-none ${inputBaseStyle} ${phColor} disabled:opacity-70`} value={formData.memo} onChange={e => setFormData({...formData, memo: e.target.value})} placeholder="메모" />
                 <div className={`flex gap-1 ${editingId ? 'w-[100px]' : 'w-[50px]'} transition-all`}>
-                  <button type="submit" className={`flex-1 rounded-lg font-black text-white text-[13px] shadow-lg active:scale-95 ${editingId ? 'bg-orange-600' : (formData.trade_type === 'BUY' ? 'bg-red-600' : 'bg-blue-600')}`}>
-                    {editingId ? "수정" : "저장"}
-                  </button>
-                  {editingId && <button type="button" onClick={resetForm} className="flex-1 rounded-lg font-black text-[11px] border border-slate-300">취소</button>}
+                  {isFormReadOnly ? (
+                    <>
+                      <button type="button" onClick={() => setIsFormReadOnly(false)} className="flex-1 rounded-lg font-black text-white text-[11px] shadow-lg bg-orange-600">수정</button>
+                      <button type="button" onClick={resetForm} className="flex-1 rounded-lg font-black text-[11px] border border-slate-300">닫기</button>
+                    </>
+                  ) : (
+                    <>
+                      <button type="submit" className={`flex-1 rounded-lg font-black text-white text-[13px] shadow-lg active:scale-95 ${editingId ? 'bg-orange-600' : (formData.trade_type === 'BUY' ? 'bg-red-600' : 'bg-blue-600')}`}>
+                        {editingId ? "수정" : "저장"}
+                      </button>
+                      {editingId && <button type="button" onClick={resetForm} className="flex-1 rounded-lg font-black text-[11px] border border-slate-300">취소</button>}
+                    </>
+                  )}
                 </div>
               </div>
             </form>
@@ -281,7 +320,7 @@ export default function StockLedger({ embedded = false, darkMode, onToggleDarkMo
               const currentPrice = currentPrices[log.stock_code] || 0;
               //const liveProfitRate = currentPrice > 0 ? ((currentPrice - log.unit_price) / log.unit_price * 100).toFixed(2) : null;
               return (
-                <div key={log.id} onDoubleClick={() => startEdit(log)} className={`flex items-start p-3 rounded-2xl border transition-all cursor-pointer w-full ${editingId === log.id ? 'border-orange-500 bg-orange-50/10' : (isDarkMode ? (log.trade_type === 'SELL' ? 'bg-slate-700 border-slate-800' : 'bg-[#1e293b] border-slate-800') : (log.trade_type === 'SELL' ? 'bg-slate-200 shadow-sm border-slate-200' : 'bg-white shadow-sm border-slate-200'))}`}>
+                <div key={log.id} onClick={() => openView(log)} onDoubleClick={(event) => { event.stopPropagation(); startEdit(log); }} title="클릭하여 상세보기, 더블클릭하여 수정" className={`flex items-start p-3 rounded-2xl border transition-all cursor-pointer w-full ${editingId === log.id ? 'border-orange-500 bg-orange-50/10' : (isDarkMode ? (log.trade_type === 'SELL' ? 'bg-slate-700 border-slate-800' : 'bg-[#1e293b] border-slate-800') : (log.trade_type === 'SELL' ? 'bg-slate-200 shadow-sm border-slate-200' : 'bg-white shadow-sm border-slate-200'))}`}>
                   <div style={{ width: '13%' }} className="flex flex-col text-center mt-1 shrink-0">
                     <span className="text-[13px] font-bold opacity-70 leading-none">{log.trade_date.substring(0, 4)}</span>
                     <span className="text-[14px] font-black opacity-80 tracking-tighter mt-0.5">{log.trade_date.substring(5).replace('-', '.')}</span>

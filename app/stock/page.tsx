@@ -50,7 +50,9 @@ type FundRow = {
 const formatFundAmount = (value: FundAmount) => {
   if (value === null || value === "") return "";
   const amount = Number(value);
-  return Number.isFinite(amount) ? amount.toLocaleString() : String(value);
+  return Number.isFinite(amount)
+    ? amount.toLocaleString("ko-KR", { maximumFractionDigits: 2 })
+    : String(value);
 };
 
 const getFundRowTotal = (row: FundRow, items: FundItem[]) =>
@@ -102,6 +104,7 @@ export default function Home() {
 
   const [isInputModalOpen, setIsInputModalOpen] = useState(false);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
+  const [isDetailEditMode, setIsDetailEditMode] = useState(false);
   const [detailFdCd, setDetailFdCd] = useState<FundColumn | null>(null);
   const [detailForm, setDetailForm] = useState<FundDetailForm>({
     fd_nm: "",
@@ -310,9 +313,10 @@ export default function Home() {
     setIsInputModalOpen(true);
   };
 
-  const openFundDetailModal = (column: FundColumn) => {
+  const openFundDetailModal = (column: FundColumn, editMode = false) => {
     const detail = fundDetails.find(item => item.fd_cd === column);
     setDetailFdCd(column);
+    setIsDetailEditMode(editMode);
     setDetailForm({
       fd_nm: getDetailValue(detail, ["FD_NM", "fd_nm", "fund_name", "fund_nm", "name", "title", "label"]),
       fd_cnt: getDetailValue(detail, ["FD_CNT", "fd_cnt", "fd_qty", "fund_qty", "fd_shr", "invest_qty", "quantity"]),
@@ -325,6 +329,7 @@ export default function Home() {
 
   const closeFundDetailModal = () => {
     setIsDetailModalOpen(false);
+    setIsDetailEditMode(false);
     setDetailFdCd(null);
     setDetailForm({ fd_nm: "", fd_cnt: "", fd_in_amt: "", fd_mon_amt: "", fd_desc: "" });
   };
@@ -493,8 +498,12 @@ export default function Home() {
             <button
               type="button"
               key={item.column}
-              onClick={() => openFundDetailModal(item.column)}
-              title={`${item.label} 상세정보 관리`}
+              onClick={() => openFundDetailModal(item.column, false)}
+              onDoubleClick={(event) => {
+                event.stopPropagation();
+                openFundDetailModal(item.column, true);
+              }}
+              title={`${item.label} 상세정보 확인 (더블클릭하여 수정)`}
               className={`${gridColumnWidth} min-h-[4.5rem] py-2 px-1 flex items-center justify-end border-r text-right text-[14px] leading-tight whitespace-normal break-words [overflow-wrap:anywhere] font-black hover:text-blue-500 ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}
             >
               {item.label}
@@ -584,6 +593,9 @@ export default function Home() {
             onClick={event => event.stopPropagation()}
           >
             <div className="flex justify-end items-center mb-2">
+              <h2 id="fund-detail-title" className={`mr-auto text-lg font-black ${isDarkMode ? 'text-white' : 'text-slate-800'}`}>
+                {isDetailEditMode ? "펀드 상세정보 수정" : "펀드 상세정보"}
+              </h2>
               <button type="button" onClick={closeFundDetailModal} aria-label="닫기" className="text-slate-500 text-lg">✕</button>
             </div>
 
@@ -593,7 +605,7 @@ export default function Home() {
                 <input
                   type="text"
                   value={detailForm.fd_nm}
-                  autoFocus
+                  disabled={!isDetailEditMode}
                   onFocus={event => event.target.select()}
                   onChange={event => setDetailForm(current => ({ ...current, fd_nm: event.target.value }))}
                   placeholder="펀드 명칭을 입력하세요"
@@ -605,9 +617,10 @@ export default function Home() {
                 <div>
                   <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">투자수</label>
                   <input
-                    type="number"
+                    type={isDetailEditMode ? "number" : "text"}
                     step="any"
-                    value={detailForm.fd_cnt}
+                    value={isDetailEditMode ? detailForm.fd_cnt : formatFundAmount(detailForm.fd_cnt)}
+                    disabled={!isDetailEditMode}
                     onFocus={event => event.target.select()}
                     onChange={event => setDetailForm(current => ({ ...current, fd_cnt: event.target.value }))}
                     placeholder="0"
@@ -617,9 +630,10 @@ export default function Home() {
                 <div>
                   <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">투자금액 (원)</label>
                   <input
-                    type="number"
+                    type={isDetailEditMode ? "number" : "text"}
                     step="1"
-                    value={detailForm.fd_in_amt}
+                    value={isDetailEditMode ? detailForm.fd_in_amt : formatFundAmount(detailForm.fd_in_amt)}
+                    disabled={!isDetailEditMode}
                     onFocus={event => event.target.select()}
                     onChange={event => setDetailForm(current => ({ ...current, fd_in_amt: event.target.value }))}
                     placeholder="0"
@@ -630,9 +644,10 @@ export default function Home() {
               <div>
                 <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">월간투자액 (원)</label>
                 <input
-                  type="number"
+                  type={isDetailEditMode ? "number" : "text"}
                   step="1"
-                  value={detailForm.fd_mon_amt}
+                  value={isDetailEditMode ? detailForm.fd_mon_amt : formatFundAmount(detailForm.fd_mon_amt)}
+                  disabled={!isDetailEditMode}
                   onFocus={event => event.target.select()}
                   onChange={event => setDetailForm(current => ({ ...current, fd_mon_amt: event.target.value }))}
                   placeholder="0"
@@ -644,6 +659,7 @@ export default function Home() {
                 <textarea
                   rows={2}
                   value={detailForm.fd_desc}
+                  disabled={!isDetailEditMode}
                   onFocus={event => event.target.select()}
                   onChange={event => setDetailForm(current => ({ ...current, fd_desc: event.target.value }))}
                   placeholder="펀드 설명을 입력하세요"
@@ -652,14 +668,27 @@ export default function Home() {
               </div>
 
               <div className="flex gap-3 pt-2">
-                {fundDetails.some(item => item.fd_cd === detailFdCd) && (
-                  <button type="button" onClick={deleteFundDetail} className="flex-1 py-4 bg-red-600 text-white rounded-2xl font-black">
-                    삭제
-                  </button>
+                {isDetailEditMode ? (
+                  <>
+                    {fundDetails.some(item => item.fd_cd === detailFdCd) && (
+                      <button type="button" onClick={deleteFundDetail} className="flex-1 py-4 bg-red-600 text-white rounded-2xl font-black">
+                        삭제
+                      </button>
+                    )}
+                    <button type="submit" className="flex-1 py-4 bg-blue-600 text-white rounded-2xl font-black shadow-xl">
+                      저장
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button type="button" onClick={() => setIsDetailEditMode(true)} className="flex-1 py-4 bg-blue-600 text-white rounded-2xl font-black shadow-xl">
+                      수정
+                    </button>
+                    <button type="button" onClick={closeFundDetailModal} className={`flex-1 py-4 rounded-2xl font-black ${isDarkMode ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-800'}`}>
+                      닫기
+                    </button>
+                  </>
                 )}
-                <button type="submit" className="flex-1 py-4 bg-blue-600 text-white rounded-2xl font-black shadow-xl">
-                  저장
-                </button>
               </div>
             </form>
           </div>
