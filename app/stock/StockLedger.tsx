@@ -268,8 +268,8 @@ export default function StockLedger({ embedded = false, darkMode, onToggleDarkMo
                 <div className={`flex gap-1 ${editingId ? 'w-[100px]' : 'w-[50px]'} transition-all`}>
                   {isFormReadOnly ? (
                     <>
-                      <button type="button" onClick={() => setIsFormReadOnly(false)} className="flex-1 rounded-lg font-black text-white text-[11px] shadow-lg bg-orange-600">수정</button>
-                      <button type="button" onClick={resetForm} className="flex-1 rounded-lg font-black text-[11px] border border-slate-300">닫기</button>
+                      <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setIsFormReadOnly(false); }} className="flex-1 rounded-lg font-black text-white text-[11px] shadow-lg bg-orange-600">수정</button>
+                      <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); resetForm(); }} className="flex-1 rounded-lg font-black text-[11px] border border-slate-300">닫기</button>
                     </>
                   ) : (
                     <>

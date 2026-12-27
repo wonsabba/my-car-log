@@ -380,18 +380,6 @@ export default function Home() {
     showToast("펀드 상세 정보 저장 완료");
   };
 
-  const deleteFundDetail = async () => {
-    if (!detailFdCd || !fundDetails.some(item => item.fd_cd === detailFdCd)) return;
-    const { error } = await supabase.from("fund_dtl").delete().eq("FD_CD", detailFdCd);
-    if (error) {
-      showToast(`펀드 상세 삭제 실패: ${error.message}`, "error");
-      return;
-    }
-    await fetchFundDetails();
-    closeFundDetailModal();
-    showToast("펀드 상세 정보 삭제 완료");
-  };
-
   if (!session) {
     return (
       <div className={`flex items-center justify-center h-screen font-sans p-6 ${isDarkMode ? 'bg-[#0a1122] text-slate-300' : 'bg-slate-100 text-slate-800'}`}>
@@ -498,7 +486,10 @@ export default function Home() {
             <button
               type="button"
               key={item.column}
-              onClick={() => openFundDetailModal(item.column, false)}
+              onClick={(event) => {
+                event.stopPropagation();
+                openFundDetailModal(item.column, false);
+              }}
               onDoubleClick={(event) => {
                 event.stopPropagation();
                 openFundDetailModal(item.column, true);
@@ -670,18 +661,24 @@ export default function Home() {
               <div className="flex gap-3 pt-2">
                 {isDetailEditMode ? (
                   <>
-                    {fundDetails.some(item => item.fd_cd === detailFdCd) && (
-                      <button type="button" onClick={deleteFundDetail} className="flex-1 py-4 bg-red-600 text-white rounded-2xl font-black">
-                        삭제
-                      </button>
-                    )}
                     <button type="submit" className="flex-1 py-4 bg-blue-600 text-white rounded-2xl font-black shadow-xl">
                       저장
+                    </button>
+                    <button type="button" onClick={closeFundDetailModal} className={`flex-1 py-4 rounded-2xl font-black ${isDarkMode ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-800'}`}>
+                      닫기
                     </button>
                   </>
                 ) : (
                   <>
-                    <button type="button" onClick={() => setIsDetailEditMode(true)} className="flex-1 py-4 bg-blue-600 text-white rounded-2xl font-black shadow-xl">
+                    <button
+                      type="button"
+                      onClick={event => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setIsDetailEditMode(true);
+                      }}
+                      className="flex-1 py-4 bg-blue-600 text-white rounded-2xl font-black shadow-xl"
+                    >
                       수정
                     </button>
                     <button type="button" onClick={closeFundDetailModal} className={`flex-1 py-4 rounded-2xl font-black ${isDarkMode ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-800'}`}>
