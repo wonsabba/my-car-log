@@ -80,7 +80,7 @@ const buildFundItems = (tab: "fuel" | "maint", details: FundDetail[]): FundItem[
   });
 
 const fundNumericFontStyle = {
-  fontFamily: '"Malgun Gothic", "Segoe UI", Arial, sans-serif',
+  fontFamily: 'var(--font-noto-sans-kr), "Noto Sans KR", "Malgun Gothic", "Segoe UI", sans-serif',
   fontVariantNumeric: "tabular-nums",
 } as const;
 
@@ -406,6 +406,9 @@ export default function Home() {
   const gridColumnWidth = fundTab === "fuel"
     ? "box-border min-w-0 flex-[0_0_14.2857%]"
     : "box-border min-w-0 flex-[0_0_16.6667%]";
+  const fundGridTemplateColumns = fundTab === "fuel"
+    ? "repeat(7, minmax(0, 1fr))"
+    : "repeat(6, minmax(0, 1fr))";
   const currentFundTotals = currentFundItems.map(item => ({
     column: item.column,
     total: getFundColumnTotal(fundRows, item.column)
@@ -484,7 +487,7 @@ export default function Home() {
 
         </div>
 
-        <div className={`px-4 py-1 flex items-stretch border-b text-[14px] font-black tracking-tight ${isDarkMode ? 'bg-[#1e293b]/50 border-slate-500 text-slate-300' : 'bg-slate-80 border-slate-300 text-slate-600'}`}>
+        <div style={{ gridTemplateColumns: fundGridTemplateColumns }} className={`px-4 py-1 grid items-stretch border-b text-[14px] font-black tracking-tight ${isDarkMode ? 'bg-[#1e293b]/50 border-slate-500 text-slate-300' : 'bg-slate-80 border-slate-300 text-slate-600'}`}>
           <div className={`${gridColumnWidth} min-h-[4.5rem] py-2 flex items-center justify-center text-center whitespace-nowrap border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}>배당월</div>
           {currentFundItems.map(item => (
             <button
@@ -511,7 +514,7 @@ export default function Home() {
 
             return (
               <Fragment key={`${row.F_MON}-${index}`}>
-                <div onDoubleClick={() => openEditModal(row)} title="더블클릭하여 배당액 수정" className={`flex items-center px-4 py-4 cursor-pointer transition-all ${isDarkMode ? 'hover:bg-slate-900/50' : 'hover:bg-slate-50'}`}>
+                <div onDoubleClick={() => openEditModal(row)} title="더블클릭하여 배당액 수정" style={{ gridTemplateColumns: fundGridTemplateColumns }} className={`grid items-center px-4 py-4 cursor-pointer transition-all ${isDarkMode ? 'hover:bg-slate-900/50' : 'hover:bg-slate-50'}`}>
                   <div
                     style={fundNumericFontStyle}
                     className={`${gridColumnWidth} text-[14px] whitespace-nowrap font-black text-center tracking-normal border-r ${isDarkMode ? 'border-slate-600 text-blue-300' : 'border-slate-400 text-blue-700'}`}
@@ -531,7 +534,7 @@ export default function Home() {
                   </div>
                 </div>
                 {isLastRowOfYear && (
-                  <div className={`flex items-center px-4 py-3 border-t font-black ${isDarkMode ? 'bg-slate-800/80 border-slate-700 text-slate-200' : 'bg-slate-100 border-slate-200 text-slate-700'}`}>
+                  <div style={{ gridTemplateColumns: fundGridTemplateColumns }} className={`grid items-center px-4 py-3 border-t font-black ${isDarkMode ? 'bg-slate-800/80 border-slate-700 text-slate-200' : 'bg-slate-100 border-slate-200 text-slate-700'}`}>
                     <div className={`${gridColumnWidth} text-[11px] text-center border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-300'}`}>
                       {year}년 합계
                     </div>
@@ -552,7 +555,7 @@ export default function Home() {
             <div className="text-center py-20 opacity-20 font-black">데이터가 없습니다.</div>
           )}
         </div>
-        <div className={`absolute bottom-0 left-0 right-0 z-30 flex items-center px-4 pt-2 pb-1 border-t-2 shadow-[0_-8px_24px_rgba(15,23,42,0.12)] ${isDarkMode ? 'bg-[#1e293b] border-slate-500' : 'bg-slate-100 border-slate-300'}`}>
+        <div style={{ gridTemplateColumns: fundGridTemplateColumns }} className={`absolute bottom-0 left-0 right-0 z-30 grid items-center px-4 pt-2 pb-1 border-t-2 shadow-[0_-8px_24px_rgba(15,23,42,0.12)] ${isDarkMode ? 'bg-[#1e293b] border-slate-500' : 'bg-slate-100 border-slate-300'}`}>
           <div className={`${gridColumnWidth} text-[14px] font-black text-center border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}>
             총합계
           </div>
@@ -577,31 +580,14 @@ export default function Home() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="fund-detail-title"
-            className={`w-full max-w-lg max-h-[85vh] overflow-y-auto p-6 rounded-[32px] shadow-2xl border ${isDarkMode ? 'bg-[#111c3a] border-[#1e2e56]' : 'bg-white border-slate-200'}`}
+            className={`w-full max-w-lg max-h-[85vh] overflow-y-auto p-5 rounded-[28px] shadow-2xl border ${isDarkMode ? 'bg-[#111c3a] border-[#1e2e56]' : 'bg-white border-slate-200'}`}
             onClick={event => event.stopPropagation()}
           >
-            <div className="flex justify-between items-center mb-5">
-              <div>
-                <p className="text-[11px] font-bold opacity-50">펀드 상세정보</p>
-                <h2 id="fund-detail-title" className={`text-xl font-black ${isDarkMode ? 'text-white' : 'text-slate-800'}`}>
-                  {detailFdCd}
-                </h2>
-              </div>
-              <button type="button" onClick={closeFundDetailModal} className="text-slate-500 text-lg">✕</button>
+            <div className="flex justify-end items-center mb-2">
+              <button type="button" onClick={closeFundDetailModal} aria-label="닫기" className="text-slate-500 text-lg">✕</button>
             </div>
 
             <form onSubmit={saveFundDetail} className="space-y-3">
-              <div>
-                <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">펀드 코드 (fd_cd)</label>
-                <input
-                  type="text"
-                  value={detailFdCd}
-                  readOnly
-                  onFocus={event => event.target.select()}
-                  className={`p-3 border rounded-2xl w-full font-bold outline-none ${isDarkMode ? 'bg-slate-800 border-slate-700 text-slate-300' : 'bg-slate-100 border-slate-300 text-slate-600'}`}
-                />
-              </div>
-
               <div>
                 <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">펀드 명칭</label>
                 <input
@@ -656,12 +642,12 @@ export default function Home() {
               <div>
                 <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">설명</label>
                 <textarea
-                  rows={4}
+                  rows={2}
                   value={detailForm.fd_desc}
                   onFocus={event => event.target.select()}
                   onChange={event => setDetailForm(current => ({ ...current, fd_desc: event.target.value }))}
                   placeholder="펀드 설명을 입력하세요"
-                  className={`resize-y p-3 border rounded-2xl w-full font-bold outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-800 placeholder-slate-400'}`}
+                  className={`h-16 resize-none px-3 py-2 border rounded-2xl w-full font-bold outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-800 placeholder-slate-400'}`}
                 />
               </div>
 
