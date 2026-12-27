@@ -79,6 +79,11 @@ const buildFundItems = (tab: "fuel" | "maint", details: FundDetail[]): FundItem[
     return { column, label: getFundLabel(detail, column) };
   });
 
+const fundNumericFontStyle = {
+  fontFamily: '"Malgun Gothic", "Segoe UI", Arial, sans-serif',
+  fontVariantNumeric: "tabular-nums",
+} as const;
+
 const getDetailValue = (detail: FundDetail | undefined, keys: string[]) => {
   if (!detail) return "";
   for (const key of keys) {
@@ -398,7 +403,9 @@ export default function Home() {
   }
 
   const currentFundItems = buildFundItems(fundTab, fundDetails);
-  const gridColumnWidth = fundTab === "fuel" ? "w-[14.2857%]" : "w-1/6";
+  const gridColumnWidth = fundTab === "fuel"
+    ? "box-border min-w-0 flex-[0_0_14.2857%]"
+    : "box-border min-w-0 flex-[0_0_16.6667%]";
   const currentFundTotals = currentFundItems.map(item => ({
     column: item.column,
     total: getFundColumnTotal(fundRows, item.column)
@@ -477,20 +484,20 @@ export default function Home() {
 
         </div>
 
-        <div className={`px-4 py-2 flex border-b text-[14px] font-black tracking-tight ${isDarkMode ? 'bg-[#1e293b]/50 border-slate-500 text-slate-300' : 'bg-slate-80 border-slate-300 text-slate-600'}`}>
-          <div className={`${gridColumnWidth} text-center border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}>배당월</div>
+        <div className={`px-4 py-1 flex items-stretch border-b text-[14px] font-black tracking-tight ${isDarkMode ? 'bg-[#1e293b]/50 border-slate-500 text-slate-300' : 'bg-slate-80 border-slate-300 text-slate-600'}`}>
+          <div className={`${gridColumnWidth} min-h-[4.5rem] py-2 flex items-center justify-center text-center whitespace-nowrap border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}>배당월</div>
           {currentFundItems.map(item => (
             <button
               type="button"
               key={item.column}
               onClick={() => openFundDetailModal(item.column)}
               title={`${item.label} 상세정보 관리`}
-              className={`${gridColumnWidth} truncate text-right pr-2 border-r font-black hover:text-blue-500 ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}
+              className={`${gridColumnWidth} min-h-[4.5rem] py-2 px-1 flex items-center justify-end border-r text-right text-[14px] leading-tight whitespace-normal break-words [overflow-wrap:anywhere] font-black hover:text-blue-500 ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}
             >
               {item.label}
             </button>
           ))}
-          <div className={`${gridColumnWidth} text-right pr-2`}>
+          <div className={`${gridColumnWidth} min-h-[4.5rem] py-2 flex items-center justify-end text-right pr-2`}>
             월 합계
           </div>
         </div>
@@ -505,18 +512,21 @@ export default function Home() {
             return (
               <Fragment key={`${row.F_MON}-${index}`}>
                 <div onDoubleClick={() => openEditModal(row)} title="더블클릭하여 배당액 수정" className={`flex items-center px-4 py-4 cursor-pointer transition-all ${isDarkMode ? 'hover:bg-slate-900/50' : 'hover:bg-slate-50'}`}>
-                  <div className={`${gridColumnWidth} text-[14px] font-black text-center tracking-tighter border-r ${isDarkMode ? 'border-slate-600 text-blue-300' : 'border-slate-400 text-blue-700'}`}>
+                  <div
+                    style={fundNumericFontStyle}
+                    className={`${gridColumnWidth} text-[14px] whitespace-nowrap font-black text-center tracking-normal border-r ${isDarkMode ? 'border-slate-600 text-blue-300' : 'border-slate-400 text-blue-700'}`}
+                  >
                     {String(row.F_MON || "").replace(/-/g, '.')}
                   </div>
                   {currentFundItems.map(item => (
                     <div key={item.column} onDoubleClick={(event) => {
                       event.stopPropagation();
                       openEditModal(row, item.column);
-                    }} title={`${item.label} 수정`} className={`${gridColumnWidth} min-h-[1.25rem] text-[14px] font-black text-right pr-2 tracking-tighter border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}>
+                    }} title={`${item.label} 수정`} style={fundNumericFontStyle} className={`${gridColumnWidth} min-h-[1.25rem] text-[14px] whitespace-nowrap font-black text-right pr-2 tracking-normal border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-400'}`}>
                       {formatFundAmount(row[item.column])}
                     </div>
                   ))}
-                  <div className={`${gridColumnWidth} min-h-[1.25rem] text-[14px] font-black text-right pr-2 tracking-tighter ${isDarkMode ? 'text-red-300' : 'text-red-600'}`}>
+                  <div style={fundNumericFontStyle} className={`${gridColumnWidth} min-h-[1.25rem] text-[14px] whitespace-nowrap font-black text-right pr-2 tracking-normal ${isDarkMode ? 'text-red-300' : 'text-red-600'}`}>
                     {formatFundAmount(getFundRowTotal(row, currentFundItems))}
                   </div>
                 </div>
@@ -526,11 +536,11 @@ export default function Home() {
                       {year}년 합계
                     </div>
                     {currentFundItems.map(item => (
-                      <div key={item.column} className={`${gridColumnWidth} text-[13px] text-right pr-2 tracking-tighter border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-300'}`}>
+                      <div key={item.column} style={fundNumericFontStyle} className={`${gridColumnWidth} text-[13px] whitespace-nowrap text-right pr-2 tracking-normal border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-300'}`}>
                         {formatFundAmount(getFundColumnTotal(yearRows, item.column))}
                       </div>
                     ))}
-                    <div className={`${gridColumnWidth} text-[13px] text-right pr-2 tracking-tighter ${isDarkMode ? 'text-red-300' : 'text-red-600'}`}>
+                    <div style={fundNumericFontStyle} className={`${gridColumnWidth} text-[13px] whitespace-nowrap text-right pr-2 tracking-normal ${isDarkMode ? 'text-red-300' : 'text-red-600'}`}>
                       {formatFundAmount(yearRows.reduce((total, annualRow) => total + getFundRowTotal(annualRow, currentFundItems), 0))}
                     </div>
                   </div>
@@ -547,11 +557,11 @@ export default function Home() {
             총합계
           </div>
           {currentFundTotals.map(({ column, total }) => (
-            <div key={column} className={`${gridColumnWidth} text-[14px] font-black text-right pr-2 tracking-tighter border-r ${isDarkMode ? 'border-slate-600 text-blue-300' : 'border-slate-400 text-blue-700'}`}>
+            <div key={column} style={fundNumericFontStyle} className={`${gridColumnWidth} text-[14px] whitespace-nowrap font-black text-right pr-2 tracking-normal border-r ${isDarkMode ? 'border-slate-600 text-blue-300' : 'border-slate-400 text-blue-700'}`}>
               {formatFundAmount(total)}
             </div>
           ))}
-          <div className={`${gridColumnWidth} text-base font-black text-right pr-2 tracking-tighter text-black ${isDarkMode ? 'bg-slate-200' : ''}`}>
+          <div style={fundNumericFontStyle} className={`${gridColumnWidth} text-base whitespace-nowrap font-black text-right pr-2 tracking-normal text-black ${isDarkMode ? 'bg-slate-200' : ''}`}>
             {formatFundAmount(currentFundOverallTotal)}
           </div>
         </div>
