@@ -898,31 +898,31 @@ export default function Home() {
               </div>
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">현재 시세 (원)</label>
-                  <div className="flex items-center gap-1">
-                    <input
-                      style={fundNumericFontStyle}
-                      type="text"
-                      readOnly
-                      value={isFundQuoteLoading
-                        ? "시세 조회 중..."
-                        : fundQuoteMatches
-                          ? fundQuote.price.toLocaleString("ko-KR")
-                          : fundQuoteError}
-                      placeholder={detailForm.fd_stk_no ? "시세 조회 전" : "펀드번호 입력 후 조회"}
-                      className={`min-w-0 flex-1 rounded-2xl border px-2 py-3 text-right text-base font-black outline-none ${fundQuoteTextColor} ${isDarkMode ? 'bg-[#1e293b] border-slate-700 placeholder-slate-500' : 'bg-white border-slate-300 placeholder-slate-400'}`}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => void fetchFundQuote(detailForm.fd_stk_no)}
-                      disabled={isFundQuoteLoading || !detailForm.fd_stk_no}
-                      aria-label="시세 조회"
-                      title="시세 조회"
-                      className="shrink-0 rounded-md p-1 text-base leading-none text-blue-600 hover:bg-blue-50 disabled:opacity-40"
-                    >
-                      🔍
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void fetchFundQuote(detailForm.fd_stk_no)}
+                    disabled={isFundQuoteLoading || !detailForm.fd_stk_no}
+                    className={`mb-1 ml-1 block w-full text-left text-[11px] font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${isDarkMode ? 'text-blue-300 hover:text-blue-200' : 'text-blue-800 hover:text-blue-900'}`}
+                  >
+                    현재 시세 (원)
+                  </button>
+                  <input
+                    style={fundNumericFontStyle}
+                    type="text"
+                    readOnly
+                    onClick={() => {
+                      if (!isFundQuoteLoading && detailForm.fd_stk_no) {
+                        void fetchFundQuote(detailForm.fd_stk_no);
+                      }
+                    }}
+                    value={isFundQuoteLoading
+                      ? "시세 조회 중..."
+                      : fundQuoteMatches
+                        ? fundQuote.price.toLocaleString("ko-KR")
+                        : fundQuoteError}
+                    placeholder={detailForm.fd_stk_no ? "시세 조회 전" : "펀드번호 입력 후 조회"}
+                    className={`p-3 border rounded-2xl w-full cursor-pointer text-right text-base font-black outline-none ${fundQuoteTextColor} ${isDarkMode ? 'bg-[#1e293b] border-slate-700 placeholder-slate-500' : 'bg-white border-slate-300 placeholder-slate-400'}`}
+                  />
                 </div>
                 <div>
                   <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">평가금액 (원)</label>
