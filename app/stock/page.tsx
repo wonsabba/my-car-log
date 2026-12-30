@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../../utils/supabase";
 import Link from "next/link";
 import * as XLSX from "xlsx";
@@ -10,11 +10,15 @@ type FundAmount = number | string | null;
 type FundColumn = "F01" | "F02" | "F03" | "F04" | "F05" | "F07" | "F08" | "F09" | "F10";
 type FundItem = { column: FundColumn; label: string };
 type FundDetail = Record<string, unknown> & { fd_cd: string };
+type FundProfitSummary =
+  | { status: "ready"; profit: number }
+  | { status: "unavailable" | "incomplete" | "missing" };
 type FundDetailForm = {
   fd_nm: string;
   fd_cnt: string;
   fd_in_amt: string;
   fd_mon_amt: string;
+  fd_stk_no: string;
   fd_desc: string;
 };
 type FundFormData = {
@@ -54,6 +58,9 @@ const formatFundAmount = (value: FundAmount) => {
     ? amount.toLocaleString("ko-KR", { maximumFractionDigits: 2 })
     : String(value);
 };
+
+const getFundTicker = (code: string) =>
+  code.length === 6 ? `${code.toUpperCase()}.KS` : code.toUpperCase();
 
 const getFundRowTotal = (row: FundRow, items: FundItem[]) =>
   items.reduce<number>((sum, item) => sum + (Number(row[item.column]) || 0), 0);
@@ -100,6 +107,16 @@ export default function Home() {
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [fundRows, setFundRows] = useState<FundRow[]>([]);
   const [fundDetails, setFundDetails] = useState<FundDetail[]>([]);
+  const [fundProfitSummaries, setFundProfitSummaries] = useState<Record<string, FundProfitSummary>>({});
+  const [isFundProfitSummariesLoading, setIsFundProfitSummariesLoading] = useState(false);
+  const [fundQuote, setFundQuote] = useState<{
+    code: string;
+    price: number;
+    previousClose: number | null;
+  } | null>(null);
+  const [isFundQuoteLoading, setIsFundQuoteLoading] = useState(false);
+  const [fundQuoteError, setFundQuoteError] = useState("");
+  const fundQuoteRequestId = useRef(0);
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
 
   const [isInputModalOpen, setIsInputModalOpen] = useState(false);
@@ -111,6 +128,7 @@ export default function Home() {
     fd_cnt: "",
     fd_in_amt: "",
     fd_mon_amt: "",
+    fd_stk_no: "",
     fd_desc: ""
   });
   const [alertModal, setAlertModal] = useState<{ isOpen: boolean; msg: string; type?: "info" | "error" }>({ isOpen: false, msg: "" });
@@ -191,6 +209,70 @@ export default function Home() {
     };
     void loadRows();
   }, [session, activeTab, fetchFundRows, fetchFundDetails]);
+
+  useEffect(() => {
+    if (!session || activeTab === "stock" || fundDetails.length === 0) {
+      setFundProfitSummaries({});
+      setIsFundProfitSummariesLoading(false);
+      return;
+    }
+
+    let isCurrent = true;
+    setFundProfitSummaries({});
+    setIsFundProfitSummariesLoading(true);
+
+    const loadProfits = async () => {
+      const summaries = await Promise.all(FUND_CODES[fundTab].map(async column => {
+        const detail = fundDetails.find(item => item.fd_cd === column);
+        if (!detail) return [column, { status: "missing" } as FundProfitSummary] as const;
+
+        const code = getDetailValue(detail, ["FD_STK_NO", "fd_stk_no"]).trim();
+        const quantityValue = getDetailValue(detail, ["FD_CNT", "fd_cnt", "fd_qty", "fund_qty", "fd_shr", "invest_qty", "quantity"]);
+        const investmentValue = getDetailValue(detail, ["FD_IN_AMT", "fd_in_amt", "fd_amt", "fd_amount", "fund_amount", "amount", "investment_amount"]);
+        const quantity = Number(quantityValue);
+        const investmentAmount = Number(investmentValue);
+
+        if (!code) {
+          const hasInvestment = (Number.isFinite(quantity) && quantity > 0) ||
+            (Number.isFinite(investmentAmount) && investmentAmount > 0);
+          return [column, { status: hasInvestment ? "incomplete" : "missing" } as FundProfitSummary] as const;
+        }
+        if (!/^[a-zA-Z0-9]{1,6}$/.test(code) ||
+            quantityValue.trim() === "" ||
+            investmentValue.trim() === "" ||
+            !Number.isFinite(quantity) ||
+            !Number.isFinite(investmentAmount)) {
+          return [column, { status: "incomplete" } as FundProfitSummary] as const;
+        }
+
+        try {
+          const params = new URLSearchParams({ ticker: getFundTicker(code) });
+          const response = await fetch(`/api/stock?${params}`);
+          const data: { price?: number | string } = await response.json();
+          const price = Number(data.price);
+          const profit = price * quantity - investmentAmount;
+          if (!response.ok || !Number.isFinite(price) || price <= 0 || !Number.isFinite(profit)) {
+            return [column, { status: "unavailable" } as FundProfitSummary] as const;
+          }
+          return [column, { status: "ready", profit } as FundProfitSummary] as const;
+        } catch {
+          return [column, { status: "unavailable" } as FundProfitSummary] as const;
+        }
+      }));
+
+      if (!isCurrent) return;
+      setFundProfitSummaries(summaries.reduce<Record<string, FundProfitSummary>>((result, [column, summary]) => {
+        result[column] = summary;
+        return result;
+      }, {}));
+      setIsFundProfitSummariesLoading(false);
+    };
+
+    void loadProfits();
+    return () => {
+      isCurrent = false;
+    };
+  }, [session, activeTab, fundTab, fundDetails]);
 
   const downloadExcel = () => {
     if (fundRows.length === 0) return showAlert("데이터가 없습니다.", "error");
@@ -313,8 +395,51 @@ export default function Home() {
     setIsInputModalOpen(true);
   };
 
+  const fetchFundQuote = async (rawCode: string) => {
+    const code = rawCode.trim();
+    if (!/^[a-zA-Z0-9]{1,6}$/.test(code)) {
+      setFundQuote(null);
+      setFundQuoteError("펀드번호를 1~6자로 입력해주세요.");
+      return;
+    }
+
+    const requestId = ++fundQuoteRequestId.current;
+    const ticker = getFundTicker(code);
+    setFundQuote(null);
+    setFundQuoteError("");
+    setIsFundQuoteLoading(true);
+
+    try {
+      const params = new URLSearchParams({ ticker });
+      const response = await fetch(`/api/stock?${params}`);
+      const data: { price?: number | string; previousClose?: number | string } = await response.json();
+      const price = Number(data.price);
+      if (!response.ok || !Number.isFinite(price) || price <= 0) {
+        throw new Error("Fund quote unavailable");
+      }
+      const previousCloseValue = data.previousClose == null ? NaN : Number(data.previousClose);
+
+      if (requestId === fundQuoteRequestId.current) {
+        setFundQuote({
+          code,
+          price,
+          previousClose: Number.isFinite(previousCloseValue) ? previousCloseValue : null
+        });
+      }
+    } catch {
+      if (requestId === fundQuoteRequestId.current) {
+        setFundQuoteError("현재 시세를 조회하지 못했습니다.");
+      }
+    } finally {
+      if (requestId === fundQuoteRequestId.current) {
+        setIsFundQuoteLoading(false);
+      }
+    }
+  };
+
   const openFundDetailModal = (column: FundColumn, editMode = false) => {
     const detail = fundDetails.find(item => item.fd_cd === column);
+    const fundNumber = getDetailValue(detail, ["FD_STK_NO", "fd_stk_no"]);
     setDetailFdCd(column);
     setIsDetailEditMode(editMode);
     setDetailForm({
@@ -322,16 +447,24 @@ export default function Home() {
       fd_cnt: getDetailValue(detail, ["FD_CNT", "fd_cnt", "fd_qty", "fund_qty", "fd_shr", "invest_qty", "quantity"]),
       fd_in_amt: getDetailValue(detail, ["FD_IN_AMT", "fd_in_amt", "fd_amt", "fd_amount", "fund_amount", "amount", "investment_amount"]),
       fd_mon_amt: getDetailValue(detail, ["FD_MON_AMT", "fd_mon_amt", "monthly_amount", "fund_monthly_amount"]),
+      fd_stk_no: fundNumber,
       fd_desc: getDetailValue(detail, ["FD_DESC", "fd_desc", "fd_description", "fund_desc", "description", "memo"])
     });
+    setFundQuote(null);
+    setFundQuoteError("");
+    if (fundNumber) void fetchFundQuote(fundNumber);
     setIsDetailModalOpen(true);
   };
 
   const closeFundDetailModal = () => {
+    fundQuoteRequestId.current += 1;
     setIsDetailModalOpen(false);
     setIsDetailEditMode(false);
     setDetailFdCd(null);
-    setDetailForm({ fd_nm: "", fd_cnt: "", fd_in_amt: "", fd_mon_amt: "", fd_desc: "" });
+    setFundQuote(null);
+    setIsFundQuoteLoading(false);
+    setFundQuoteError("");
+    setDetailForm({ fd_nm: "", fd_cnt: "", fd_in_amt: "", fd_mon_amt: "", fd_stk_no: "", fd_desc: "" });
   };
 
   const saveFundDetail = async (event: React.FormEvent) => {
@@ -350,6 +483,7 @@ export default function Home() {
       FD_CNT: detailForm.fd_cnt.trim() === "" ? null : Number(detailForm.fd_cnt),
       FD_IN_AMT: detailForm.fd_in_amt.trim() === "" ? null : Number(detailForm.fd_in_amt),
       FD_MON_AMT: detailForm.fd_mon_amt.trim() === "" ? null : Number(detailForm.fd_mon_amt),
+      FD_STK_NO: detailForm.fd_stk_no.trim() === "" ? null : detailForm.fd_stk_no.trim(),
       FD_DESC: detailForm.fd_desc.trim()
     };
 
@@ -368,7 +502,7 @@ export default function Home() {
       if (error.code === "42501" || error.code === "PGRST301" || error.message?.toLowerCase().includes("not authorized")) {
         showToast("인증 또는 저장 권한이 없습니다. 로그인 상태와 Supabase RLS 정책을 확인해주세요.", "error");
       } else if (error.code === "PGRST204" && /'[^']+' column/.test(error.message)) {
-        showToast("펀드 상세 테이블 컬럼이 실제 스키마와 일치하지 않습니다. FD_CD, FD_NM, FD_CNT, FD_IN_AMT, FD_MON_AMT, FD_DESC를 확인해주세요.", "error");
+        showToast("펀드 상세 테이블 컬럼이 실제 스키마와 일치하지 않습니다. FD_CD, FD_NM, FD_CNT, FD_IN_AMT, FD_MON_AMT, FD_STK_NO, FD_DESC를 확인해주세요.", "error");
       } else {
         showToast(`펀드 상세 저장 실패: ${error.message}`, "error");
       }
@@ -410,6 +544,54 @@ export default function Home() {
     (total, row) => total + getFundRowTotal(row, currentFundItems),
     0
   );
+  const fundProfitSummaryTotal = currentFundItems.reduce(
+    (total, item) => {
+      const summary = fundProfitSummaries[item.column];
+      if (summary?.status === "ready") {
+        total.value += summary.profit;
+        total.count += 1;
+      } else if (summary?.status === "unavailable" || summary?.status === "incomplete") {
+        total.hasIssues = true;
+      }
+      return total;
+    },
+    { value: 0, count: 0, hasIssues: false }
+  );
+  const fundProfitSummaryTotalText = isFundProfitSummariesLoading
+    ? "조회중"
+    : fundProfitSummaryTotal.hasIssues
+      ? "일부 미조회"
+      : fundProfitSummaryTotal.count > 0
+        ? formatFundAmount(fundProfitSummaryTotal.value)
+        : "-";
+  const fundProfitSummaryTotalColor = (() => {
+    if (fundProfitSummaryTotal.hasIssues || fundProfitSummaryTotal.count === 0) return "";
+    if (fundProfitSummaryTotal.value > 0) return isDarkMode ? "text-red-400" : "text-red-600";
+    if (fundProfitSummaryTotal.value < 0) return isDarkMode ? "text-blue-400" : "text-blue-600";
+    return "";
+  })();
+  const fundQuoteTextColor = (() => {
+    if (!fundQuote || fundQuote.code !== detailForm.fd_stk_no || fundQuote.previousClose === null) return "";
+    if (fundQuote.price > fundQuote.previousClose) return isDarkMode ? "text-red-400" : "text-red-600";
+    if (fundQuote.price < fundQuote.previousClose) return isDarkMode ? "text-blue-400" : "text-blue-600";
+    return "";
+  })();
+  const fundQuoteMatches = fundQuote?.code === detailForm.fd_stk_no;
+  const fundEvaluationAmount = fundQuoteMatches && detailForm.fd_cnt.trim() !== ""
+    ? fundQuote.price * Number(detailForm.fd_cnt)
+    : null;
+  const fundInvestmentAmount = Number(detailForm.fd_in_amt);
+  const fundEvaluationProfit = fundEvaluationAmount !== null &&
+    Number.isFinite(fundEvaluationAmount) &&
+    detailForm.fd_in_amt.trim() !== "" &&
+    Number.isFinite(fundInvestmentAmount)
+    ? fundEvaluationAmount - fundInvestmentAmount
+    : null;
+  const fundEvaluationProfitColor = (() => {
+    if (fundEvaluationProfit === null || fundEvaluationProfit === 0) return "";
+    if (fundEvaluationProfit > 0) return isDarkMode ? "text-red-400" : "text-red-600";
+    return isDarkMode ? "text-blue-400" : "text-blue-600";
+  })();
   const fundRowsByYear = fundRows.reduce<Record<string, FundRow[]>>((groups, row) => {
     const year = String(row.F_MON || "").slice(0, 4);
     if (!year) return groups;
@@ -505,6 +687,48 @@ export default function Home() {
           </div>
         </div>
 
+        <div
+          style={{ gridTemplateColumns: fundGridTemplateColumns }}
+          className={`grid items-center px-4 py-2 border-b font-black ${isDarkMode ? 'bg-slate-800/80 border-slate-700 text-slate-200' : 'bg-slate-100 border-slate-200 text-slate-700'}`}
+        >
+          <div className={`${gridColumnWidth} text-[14px] text-center border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-300'}`}>
+            평가손익
+          </div>
+          {currentFundItems.map(item => {
+            const summary = fundProfitSummaries[item.column];
+            const profit = summary?.status === "ready" ? summary.profit : null;
+            const text = isFundProfitSummariesLoading
+              ? "조회중"
+              : summary?.status === "ready"
+                ? formatFundAmount(summary.profit)
+                : summary?.status === "unavailable"
+                  ? "조회 실패"
+                  : summary?.status === "incomplete"
+                    ? "정보 부족"
+                    : "-";
+            const color = profit === null || profit === 0
+              ? ""
+              : profit > 0
+                ? isDarkMode ? "text-red-300" : "text-red-600"
+                : isDarkMode ? "text-blue-300" : "text-blue-600";
+            return (
+              <div
+                key={item.column}
+                style={fundNumericFontStyle}
+                className={`${gridColumnWidth} text-[14px] whitespace-nowrap text-right pr-2 border-r ${isDarkMode ? 'border-slate-600' : 'border-slate-300'} ${color}`}
+              >
+                {text}
+              </div>
+            );
+          })}
+          <div
+            style={fundNumericFontStyle}
+            className={`${gridColumnWidth} text-[14px] whitespace-nowrap text-right pr-2 ${fundProfitSummaryTotalColor}`}
+          >
+            {fundProfitSummaryTotalText}
+          </div>
+        </div>
+
         <div className={`flex-1 min-h-0 overflow-y-auto pb-10 divide-y custom-scrollbar ${isDarkMode ? 'divide-slate-900' : 'divide-slate-100'}`}>
           {fundRows.map((row, index) => {
             const year = String(row.F_MON || "").slice(0, 4);
@@ -580,7 +804,7 @@ export default function Home() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="fund-detail-title"
-            className={`w-full max-w-lg max-h-[85vh] overflow-y-auto p-5 rounded-[28px] shadow-2xl border ${isDarkMode ? 'bg-[#111c3a] border-[#1e2e56]' : 'bg-white border-slate-200'}`}
+            className={`w-full max-w-4xl max-h-[85vh] overflow-y-auto p-5 rounded-[28px] shadow-2xl border ${isDarkMode ? 'bg-[#111c3a] border-[#1e2e56]' : 'bg-white border-slate-200'}`}
             onClick={event => event.stopPropagation()}
           >
             <div className="flex justify-end items-center mb-2">
@@ -591,23 +815,48 @@ export default function Home() {
             </div>
 
             <form onSubmit={saveFundDetail} className="space-y-3">
-              <div>
-                <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">펀드 명칭</label>
-                <input
-                  type="text"
-                  value={detailForm.fd_nm}
-                  disabled={!isDetailEditMode}
-                  onFocus={event => event.target.select()}
-                  onChange={event => setDetailForm(current => ({ ...current, fd_nm: event.target.value }))}
-                  placeholder="펀드 명칭을 입력하세요"
-                  className={`p-3 border rounded-2xl w-full font-bold outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-800 placeholder-slate-400'}`}
-                  required
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">투자수</label>
+              <div className="grid grid-cols-3 gap-3">
+                <div className="col-span-2">
+                  <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">펀드명칭</label>
                   <input
+                    type="text"
+                    value={detailForm.fd_nm}
+                    disabled={!isDetailEditMode}
+                    onFocus={event => event.target.select()}
+                    onChange={event => setDetailForm(current => ({ ...current, fd_nm: event.target.value }))}
+                    placeholder="펀드 명칭을 입력하세요"
+                    className={`p-3 border rounded-2xl w-full font-bold outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-800 placeholder-slate-400'}`}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">펀드번호</label>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    value={detailForm.fd_stk_no}
+                    disabled={!isDetailEditMode}
+                    onFocus={event => event.target.select()}
+                    onChange={event => {
+                      fundQuoteRequestId.current += 1;
+                      setFundQuote(null);
+                      setFundQuoteError("");
+                      setIsFundQuoteLoading(false);
+                      setDetailForm(current => ({
+                        ...current,
+                        fd_stk_no: event.target.value.slice(0, 6)
+                      }));
+                    }}
+                    placeholder="펀드번호 (최대 6자)"
+                    className={`p-3 border rounded-2xl w-full font-bold outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-800 placeholder-slate-400'}`}
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">투자수량</label>
+                  <input
+                    style={fundNumericFontStyle}
                     type={isDetailEditMode ? "number" : "text"}
                     step="any"
                     value={isDetailEditMode ? detailForm.fd_cnt : formatFundAmount(detailForm.fd_cnt)}
@@ -615,12 +864,13 @@ export default function Home() {
                     onFocus={event => event.target.select()}
                     onChange={event => setDetailForm(current => ({ ...current, fd_cnt: event.target.value }))}
                     placeholder="0"
-                    className={`p-3 border rounded-2xl w-full font-bold outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-800 placeholder-slate-400'}`}
+                    className={`p-3 border rounded-2xl w-full text-right text-base font-black outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-800 placeholder-slate-400'}`}
                   />
                 </div>
                 <div>
                   <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">투자금액 (원)</label>
                   <input
+                    style={fundNumericFontStyle}
                     type={isDetailEditMode ? "number" : "text"}
                     step="1"
                     value={isDetailEditMode ? detailForm.fd_in_amt : formatFundAmount(detailForm.fd_in_amt)}
@@ -628,22 +878,86 @@ export default function Home() {
                     onFocus={event => event.target.select()}
                     onChange={event => setDetailForm(current => ({ ...current, fd_in_amt: event.target.value }))}
                     placeholder="0"
-                    className={`p-3 border rounded-2xl w-full font-bold outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-800 placeholder-slate-400'}`}
+                    className={`p-3 border rounded-2xl w-full text-right text-base font-black outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-800 placeholder-slate-400'}`}
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">월간투자액 (원)</label>
+                  <input
+                    style={fundNumericFontStyle}
+                    type={isDetailEditMode ? "number" : "text"}
+                    step="1"
+                    value={isDetailEditMode ? detailForm.fd_mon_amt : formatFundAmount(detailForm.fd_mon_amt)}
+                    disabled={!isDetailEditMode}
+                    onFocus={event => event.target.select()}
+                    onChange={event => setDetailForm(current => ({ ...current, fd_mon_amt: event.target.value }))}
+                    placeholder="0"
+                    className={`p-3 border rounded-2xl w-full text-right text-base font-black outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-800 placeholder-slate-400'}`}
                   />
                 </div>
               </div>
-              <div>
-                <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">월간투자액 (원)</label>
-                <input
-                  type={isDetailEditMode ? "number" : "text"}
-                  step="1"
-                  value={isDetailEditMode ? detailForm.fd_mon_amt : formatFundAmount(detailForm.fd_mon_amt)}
-                  disabled={!isDetailEditMode}
-                  onFocus={event => event.target.select()}
-                  onChange={event => setDetailForm(current => ({ ...current, fd_mon_amt: event.target.value }))}
-                  placeholder="0"
-                  className={`p-3 border rounded-2xl w-full font-bold outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-800 placeholder-slate-400'}`}
-                />
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">현재 시세 (원)</label>
+                  <div className="flex items-center gap-1">
+                    <input
+                      style={fundNumericFontStyle}
+                      type="text"
+                      readOnly
+                      value={isFundQuoteLoading
+                        ? "시세 조회 중..."
+                        : fundQuoteMatches
+                          ? fundQuote.price.toLocaleString("ko-KR")
+                          : fundQuoteError}
+                      placeholder={detailForm.fd_stk_no ? "시세 조회 전" : "펀드번호 입력 후 조회"}
+                      className={`min-w-0 flex-1 rounded-2xl border px-2 py-3 text-right text-base font-black outline-none ${fundQuoteTextColor} ${isDarkMode ? 'bg-[#1e293b] border-slate-700 placeholder-slate-500' : 'bg-white border-slate-300 placeholder-slate-400'}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void fetchFundQuote(detailForm.fd_stk_no)}
+                      disabled={isFundQuoteLoading || !detailForm.fd_stk_no}
+                      aria-label="시세 조회"
+                      title="시세 조회"
+                      className="shrink-0 rounded-md p-1 text-base leading-none text-blue-600 hover:bg-blue-50 disabled:opacity-40"
+                    >
+                      🔍
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">평가금액 (원)</label>
+                  <input
+                    style={fundNumericFontStyle}
+                    type="text"
+                    readOnly
+                    value={isFundQuoteLoading
+                      ? "시세 조회 중..."
+                      : fundEvaluationAmount !== null && Number.isFinite(fundEvaluationAmount)
+                        ? formatFundAmount(fundEvaluationAmount)
+                        : ""}
+                    placeholder={fundQuoteMatches ? "투자수 입력 후 계산" : "시세 조회 후 계산"}
+                    className={`p-3 border rounded-2xl w-full text-right text-base font-black outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-800 placeholder-slate-400'}`}
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">평가손익 (원)</label>
+                  <input
+                    style={fundNumericFontStyle}
+                    type="text"
+                    readOnly
+                    value={isFundQuoteLoading
+                      ? "시세 조회 중..."
+                      : fundEvaluationProfit !== null
+                        ? formatFundAmount(fundEvaluationProfit)
+                        : ""}
+                    placeholder={!fundQuoteMatches
+                      ? "시세 조회 후 계산"
+                      : fundEvaluationAmount === null
+                        ? "투자수 입력 후 계산"
+                        : "투자금액 입력 후 계산"}
+                    className={`p-3 border rounded-2xl w-full text-right text-base font-black outline-none ${fundEvaluationProfitColor || (isDarkMode ? "text-white" : "text-slate-800")} ${isDarkMode ? 'bg-[#1e293b] border-slate-700 placeholder-slate-500' : 'bg-white border-slate-300 placeholder-slate-400'}`}
+                  />
+                </div>
               </div>
               <div>
                 <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">설명</label>

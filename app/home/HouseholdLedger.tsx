@@ -148,7 +148,7 @@ export default function HouseholdLedger({ className = "h-screen" }: { className?
                     /* ✅ 사용금액 수정 시 클릭(포커스) 하면 블록 지정 */
                     <input autoFocus type="number" className="w-full text-right outline-none bg-transparent" value={tempData.amount} onChange={e => setTempData({...tempData, amount: e.target.value})} onKeyDown={e => e.key === 'Enter' && handleSave()} onFocus={(e) => e.target.select()} />
                   ) : (
-                    <div className="font-black text-sm text-slate-950 cursor-pointer hover:bg-yellow-100 px-1 rounded" 
+                    <div className="font-black text-sm tabular-nums text-slate-950 cursor-pointer hover:bg-yellow-100 px-1 rounded"
                       onClick={() => { 
                         setEditingId(log.id); setEditMode("amount"); 
                         setTempData({ item_name: log.item_name, amount: log.amount.toString(), remarks: log.remarks || "", is_card: log.is_card }); 

@@ -13,8 +13,10 @@ export async function GET(request: Request) {
     const data = await response.json();
     
     // 현재가 추출
-    const price = data.chart.result[0].meta.regularMarketPrice;
-    return NextResponse.json({ price });
+    const meta = data.chart.result[0].meta;
+    const price = meta.regularMarketPrice;
+    const previousClose = meta.chartPreviousClose ?? meta.previousClose;
+    return NextResponse.json({ price, previousClose });
   } catch (error) {
     return NextResponse.json({ error: 'Fetch failed' }, { status: 500 });
   }
