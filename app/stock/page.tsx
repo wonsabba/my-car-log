@@ -882,7 +882,7 @@ export default function Home() {
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">월간투자액 (원)</label>
+                  <label className="text-[11px] font-bold block opacity-60 ml-1 mb-1">월간적립액 (원)</label>
                   <input
                     style={fundNumericFontStyle}
                     type={isDetailEditMode ? "number" : "text"}
