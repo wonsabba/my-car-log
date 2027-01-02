@@ -92,8 +92,7 @@ export default function StockLedger({ embedded = false, darkMode, onToggleDarkMo
     if (!code) { showToast("종목코드를 입력해주세요.", "error"); return; }
     showToast(`${name} 시세 조회 중...`);
     try {
-      const ticker = code.length === 6 ? (code.startsWith('0') ? `${code}.KS` : `${code}.KQ`) : code;
-      const res = await fetch(`/api/stock?ticker=${ticker}`);
+      const res = await fetch(`/api/stock?ticker=${encodeURIComponent(code)}`);
       const data = await res.json();
       if (data.price) {
         const currentPrice = Number(data.price);

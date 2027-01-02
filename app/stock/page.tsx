@@ -350,7 +350,7 @@ export default function Home() {
             ...item,
             averageBuyPrice: buyCount > 0 ? buyUnitPriceTotal / buyCount : null
           }))
-          .sort((left, right) => left.stock_code.localeCompare(right.stock_code));
+          .sort((left, right) => right.quantity - left.quantity || left.stock_code.localeCompare(right.stock_code));
       setStockSummaryItems(items);
       setIsStockSummaryLoading(false);
       if (items.length === 0) return;
@@ -359,11 +359,8 @@ export default function Home() {
       const quotes = await Promise.all(items.map(async item => {
         if (!item.stock_code) return { stockCode: item.stock_code, price: null, failed: true };
 
-        const ticker = item.stock_code.length === 6
-          ? `${item.stock_code}${item.stock_code.startsWith("0") ? ".KS" : ".KQ"}`
-          : item.stock_code;
         try {
-          const response = await fetch(`/api/stock?ticker=${encodeURIComponent(ticker)}`);
+          const response = await fetch(`/api/stock?ticker=${encodeURIComponent(item.stock_code)}`);
           const quote: { price?: number } = await response.json();
           const price = Number(quote.price);
           if (!response.ok || !Number.isFinite(price)) {
