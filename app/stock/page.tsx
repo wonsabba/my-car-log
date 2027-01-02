@@ -760,10 +760,6 @@ export default function Home() {
         <StockLedger embedded darkMode={isDarkMode} onToggleDarkMode={() => setIsDarkMode(current => !current)} />
       ) : activeTab === "stockSummary" ? (
         <main className="flex-1 flex flex-col min-h-0 w-full overflow-hidden">
-          <div className={`px-5 py-4 border-b flex justify-between items-center shrink-0 ${isDarkMode ? 'bg-[#0f172a] border-slate-800' : 'bg-white border-slate-100'}`}>
-            <h1 className="text-base font-black">주식 보유수량</h1>
-            <span className="text-xs font-bold opacity-60">{stockSummaryItems.length}종목</span>
-          </div>
           <div className="flex-1 overflow-y-auto p-3">
             {isStockSummaryLoading ? (
               <div className="text-center py-20 opacity-50 font-bold">조회중...</div>
@@ -771,7 +767,7 @@ export default function Home() {
               <div className="text-center py-20 opacity-30 font-bold">데이터가 없습니다.</div>
             ) : (
               <div className="flex flex-col gap-2">
-                <div style={{ gridTemplateColumns: STOCK_SUMMARY_GRID_COLUMNS }} className={`sticky top-0 z-10 grid items-center px-4 py-2 rounded-xl text-[10px] font-bold opacity-70 ${isDarkMode ? 'bg-[#0f172a]' : 'bg-slate-50'}`}>
+                <div style={{ gridTemplateColumns: STOCK_SUMMARY_GRID_COLUMNS }} className={`sticky top-0 z-10 grid items-center px-4 py-2 rounded-xl border text-[10px] font-bold ${isDarkMode ? 'bg-amber-500/10 border-amber-400/20 text-rose-200' : 'bg-amber-50 border-amber-200 text-rose-900'}`}>
                   <div className="min-w-0">종목</div>
                   <div className="flex justify-end text-right">보유수량</div>
                   <div className="text-right">현재시세</div>
@@ -792,16 +788,16 @@ export default function Home() {
                     : currentEvaluation - averagePurchaseAmount;
 
                   return (
-                    <div key={item.stock_code} style={{ gridTemplateColumns: STOCK_SUMMARY_GRID_COLUMNS }} className={`grid items-center p-4 rounded-2xl border ${isDarkMode ? 'bg-[#1e293b] border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
+                    <div key={item.stock_code} style={{ gridTemplateColumns: STOCK_SUMMARY_GRID_COLUMNS }} className={`grid items-center p-4 rounded-2xl border ${isDarkMode ? 'bg-[#1e293b] border-amber-500/30' : 'bg-white border-amber-200 shadow-sm'}`}>
                       <div className="min-w-0">
-                        <div className="font-black truncate">{item.stock_name || "종목명 없음"}</div>
+                        <div className={`font-black truncate ${isDarkMode ? 'text-orange-300' : 'text-orange-700'}`}>{item.stock_name || "종목명 없음"}</div>
                         <div className="mt-1 text-[11px] font-bold opacity-60">{item.stock_code || "종목코드 없음"}</div>
                       </div>
                       <div className="flex justify-end items-baseline text-right whitespace-nowrap">
                         <span className="text-sm font-black tabular-nums">{item.quantity.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}</span>
                         <span className="ml-1 text-[10px] font-bold opacity-70">주</span>
                       </div>
-                      <div className="text-right text-sm font-black tabular-nums whitespace-nowrap">
+                      <div className={`text-right text-sm font-black tabular-nums whitespace-nowrap ${isDarkMode ? 'text-orange-300' : 'text-orange-700'}`}>
                         {currentPrice === undefined
                           ? isStockSummaryPricesLoading ? "조회중..." : "-"
                           : `${Math.floor(currentPrice).toLocaleString("ko-KR")}원`}
@@ -812,7 +808,7 @@ export default function Home() {
                             ? "-"
                             : `${Math.floor(averagePurchaseAmount).toLocaleString("ko-KR")}원`}
                         </div>
-                        <div className="mt-1">
+                        <div className={`mt-1 ${isDarkMode ? 'text-orange-300' : 'text-orange-700'}`}>
                           {currentEvaluation === null
                             ? isStockSummaryPricesLoading ? "조회중..." : "-"
                             : `${Math.floor(currentEvaluation).toLocaleString("ko-KR")}원`}
