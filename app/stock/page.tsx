@@ -788,7 +788,7 @@ export default function Home() {
                   return (
                     <div key={item.stock_code} style={{ gridTemplateColumns: STOCK_SUMMARY_GRID_COLUMNS }} className={`grid items-center p-4 rounded-2xl border ${isDarkMode ? 'bg-[#1e293b] border-amber-500/30' : 'bg-white border-amber-200 shadow-sm'}`}>
                       <div className="min-w-0">
-                        <div className={`font-black truncate ${isDarkMode ? 'text-orange-300' : 'text-orange-700'}`}>{item.stock_name || "종목명 없음"}</div>
+                        <div className={`font-black truncate ${isDarkMode ? 'text-slate-100' : 'text-black'}`}>{item.stock_name || "종목명 없음"}</div>
                         <div className="mt-1 text-[11px] font-bold opacity-60">{item.stock_code || "종목코드 없음"}</div>
                       </div>
                       <div className="flex justify-end items-baseline text-right whitespace-nowrap">
