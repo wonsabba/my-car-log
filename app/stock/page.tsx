@@ -350,6 +350,7 @@ export default function Home() {
             ...item,
             averageBuyPrice: buyCount > 0 ? buyUnitPriceTotal / buyCount : null
           }))
+          .filter(item => item.quantity !== 0)
           .sort((left, right) => right.quantity - left.quantity || left.stock_code.localeCompare(right.stock_code));
       setStockSummaryItems(items);
       setIsStockSummaryLoading(false);
