@@ -32,6 +32,10 @@ type StockSummaryItem = {
   quantity: number;
   averageBuyPrice: number | null;
 };
+type StockSummaryQuote = {
+  price: number;
+  previousClose: number | null;
+};
 
 const FUND_CODES: Record<"fuel" | "maint", FundColumn[]> = {
   fuel: ["F01", "F02", "F03", "F04", "F05"],
@@ -116,7 +120,7 @@ export default function Home() {
   const [fundDetails, setFundDetails] = useState<FundDetail[]>([]);
   const [stockSummaryItems, setStockSummaryItems] = useState<StockSummaryItem[]>([]);
   const [isStockSummaryLoading, setIsStockSummaryLoading] = useState(false);
-  const [stockSummaryPrices, setStockSummaryPrices] = useState<Record<string, number>>({});
+  const [stockSummaryPrices, setStockSummaryPrices] = useState<Record<string, StockSummaryQuote>>({});
   const [isStockSummaryPricesLoading, setIsStockSummaryPricesLoading] = useState(false);
   const [fundProfitSummaries, setFundProfitSummaries] = useState<Record<string, FundProfitSummary>>({});
   const [isFundProfitSummariesLoading, setIsFundProfitSummariesLoading] = useState(false);
@@ -358,25 +362,33 @@ export default function Home() {
 
       setIsStockSummaryPricesLoading(true);
       const quotes = await Promise.all(items.map(async item => {
-        if (!item.stock_code) return { stockCode: item.stock_code, price: null, failed: true };
+        if (!item.stock_code) return { stockCode: item.stock_code, price: null, previousClose: null, failed: true };
 
         try {
           const response = await fetch(`/api/stock?ticker=${encodeURIComponent(item.stock_code)}`);
-          const quote: { price?: number } = await response.json();
+          const quote: { price?: number | string; previousClose?: number | string | null } = await response.json();
           const price = Number(quote.price);
+          const previousClose = quote.previousClose == null ? null : Number(quote.previousClose);
           if (!response.ok || !Number.isFinite(price)) {
-            return { stockCode: item.stock_code, price: null, failed: true };
+            return { stockCode: item.stock_code, price: null, previousClose: null, failed: true };
           }
-          return { stockCode: item.stock_code, price, failed: false };
+          return {
+            stockCode: item.stock_code,
+            price,
+            previousClose: previousClose !== null && Number.isFinite(previousClose) ? previousClose : null,
+            failed: false
+          };
         } catch {
-          return { stockCode: item.stock_code, price: null, failed: true };
+          return { stockCode: item.stock_code, price: null, previousClose: null, failed: true };
         }
       }));
 
       if (!isCurrent) return;
-      const prices: Record<string, number> = {};
+      const prices: Record<string, StockSummaryQuote> = {};
       for (const quote of quotes) {
-        if (quote.price !== null) prices[quote.stockCode] = quote.price;
+        if (quote.price !== null) {
+          prices[quote.stockCode] = { price: quote.price, previousClose: quote.previousClose };
+        }
       }
       setStockSummaryPrices(prices);
       setIsStockSummaryPricesLoading(false);
@@ -768,15 +780,25 @@ export default function Home() {
                 <div style={{ gridTemplateColumns: STOCK_SUMMARY_GRID_COLUMNS }} className={`sticky top-0 z-10 grid items-center px-4 py-2 rounded-xl border text-[10px] font-bold ${isDarkMode ? 'bg-amber-500/10 border-amber-400/20 text-rose-200' : 'bg-amber-50 border-amber-200 text-rose-900'}`}>
                   <div className="min-w-0">종목</div>
                   <div className="flex justify-end text-right">보유수량</div>
-                  <div className="text-right">현재시세</div>
                   <div className="text-right leading-tight">
-                    <div>매입평균가</div>
+                    <div>매입가</div>
+                    <div className="mt-1">현재시세</div>
+                  </div>
+                  <div className="text-right leading-tight">
+                    <div>매입금액</div>
                     <div>현재 평가금액</div>
                     <div className="mt-1">평가손익</div>
                   </div>
                 </div>
                 {stockSummaryItems.map(item => {
-                  const currentPrice = stockSummaryPrices[item.stock_code];
+                  const currentQuote = stockSummaryPrices[item.stock_code];
+                  const currentPrice = currentQuote?.price;
+                  const previousClose = currentQuote?.previousClose;
+                  const currentPriceColor = previousClose == null || currentPrice === undefined || currentPrice === previousClose
+                    ? isDarkMode ? "text-orange-300" : "text-orange-700"
+                    : currentPrice > previousClose
+                      ? isDarkMode ? "text-red-400" : "text-red-600"
+                      : isDarkMode ? "text-blue-400" : "text-blue-600";
                   const averagePurchaseAmount = item.averageBuyPrice === null
                     ? null
                     : item.averageBuyPrice * item.quantity;
@@ -795,10 +817,17 @@ export default function Home() {
                         <span className="text-sm font-black tabular-nums">{item.quantity.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}</span>
                         <span className="ml-1 text-[10px] font-bold opacity-70">주</span>
                       </div>
-                      <div className={`text-right text-sm font-black tabular-nums whitespace-nowrap ${isDarkMode ? 'text-orange-300' : 'text-orange-700'}`}>
-                        {currentPrice === undefined
-                          ? isStockSummaryPricesLoading ? "조회중..." : "-"
-                          : `${Math.floor(currentPrice).toLocaleString("ko-KR")}원`}
+                      <div className="text-right tabular-nums whitespace-nowrap">
+                        <div className={`mb-1 text-xs font-bold ${isDarkMode ? "text-slate-100" : "text-black"}`}>
+                          {item.averageBuyPrice === null
+                            ? "-"
+                            : `${Math.floor(item.averageBuyPrice).toLocaleString("ko-KR")}원`}
+                        </div>
+                        <div className={`text-sm font-black ${currentPriceColor}`}>
+                          {currentPrice === undefined
+                            ? isStockSummaryPricesLoading ? "조회중..." : "-"
+                            : `${Math.floor(currentPrice).toLocaleString("ko-KR")}원`}
+                        </div>
                       </div>
                       <div className="text-right text-sm font-black tabular-nums whitespace-nowrap leading-tight">
                         <div>

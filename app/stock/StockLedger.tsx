@@ -4,6 +4,9 @@ import { useEffect, useState } from "react";
 import { supabase } from "../../utils/supabase";
 import Link from "next/link";
 
+const getStockKey = (stockName: string | null | undefined, stockCode: string | null | undefined) =>
+  JSON.stringify([stockName ?? "", stockCode ?? ""]);
+
 type StockLedgerProps = {
   embedded?: boolean;
   darkMode?: boolean;
@@ -23,6 +26,7 @@ export default function StockLedger({ embedded = false, darkMode, onToggleDarkMo
   const [isFormReadOnly, setIsFormReadOnly] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
   const [session, setSession] = useState<any>(null);
+  const [selectedStockKey, setSelectedStockKey] = useState("");
 
   // ✅ 삭제 관련 상태 (이 부분이 있어야 에러가 안 납니다)
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -197,6 +201,21 @@ export default function StockLedger({ embedded = false, darkMode, onToggleDarkMo
   };
 
   const totalProfit = logs.reduce((sum, log) => sum + (Number(log.profit) || 0), 0);
+  const seenStockKeys = new Set<string>();
+  const stockOptions = logs.reduce<{ key: string; stockName: string; stockCode: string }[]>((options, log) => {
+    const stockName = log.stock_name ?? "";
+    const stockCode = log.stock_code ?? "";
+    const key = getStockKey(stockName, stockCode);
+    if (!seenStockKeys.has(key)) {
+      seenStockKeys.add(key);
+      options.push({ key, stockName, stockCode });
+    }
+    return options;
+  }, []);
+  const activeStockKey = stockOptions.some(option => option.key === selectedStockKey) ? selectedStockKey : "";
+  const filteredLogs = activeStockKey
+    ? logs.filter(log => getStockKey(log.stock_name, log.stock_code) === activeStockKey)
+    : logs;
 
   if (!session) return <div className={`p-10 text-white font-black bg-[#0f172a] ${embedded ? "h-full" : "h-screen"} text-center`}>LOGIN REQUIRED...</div>;
 
@@ -304,7 +323,22 @@ export default function StockLedger({ embedded = false, darkMode, onToggleDarkMo
 
       <main className="flex-1 flex flex-col min-h-0 min-w-0">
         <div className="flex items-center justify-between gap-3 p-2 border-b border-dashed border-slate-300 dark:border-slate-700">
-          <div className="text-sm font-black"><span className="inline-block ml-2">총 수익 :</span><span className={`ml-1 ${totalProfit >= 0 ? 'text-orange-500' : 'text-blue-600'}`}>{totalProfit.toLocaleString()}원</span></div>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <div className="shrink-0 text-sm font-black"><span className="inline-block ml-2">총 수익 :</span><span className={`ml-1 ${totalProfit >= 0 ? 'text-orange-500' : 'text-blue-600'}`}>{totalProfit.toLocaleString()}원</span></div>
+            <select
+              aria-label="종목 필터"
+              value={activeStockKey}
+              onChange={event => setSelectedStockKey(event.target.value)}
+              className={`min-w-0 flex-1 rounded-xl border px-2 py-2 text-xs font-bold outline-none ${isDarkMode ? 'bg-[#1e293b] border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-800'}`}
+            >
+              <option value="">전체 종목</option>
+              {stockOptions.map(option => (
+                <option key={option.key} value={option.key}>
+                  {option.stockName || "종목명 없음"} ({option.stockCode || "코드 없음"})
+                </option>
+              ))}
+            </select>
+          </div>
           <button
             type="button"
             onClick={() => { resetForm(); setIsFormModalOpen(true); }}
@@ -315,7 +349,7 @@ export default function StockLedger({ embedded = false, darkMode, onToggleDarkMo
         </div>
         <div className="flex-1 overflow-y-auto p-3 custom-scrollbar">
           <div className="flex flex-col gap-2 w-full">
-            {logs.map(log => {
+            {filteredLogs.map(log => {
               const currentPrice = currentPrices[log.stock_code] || 0;
               //const liveProfitRate = currentPrice > 0 ? ((currentPrice - log.unit_price) / log.unit_price * 100).toFixed(2) : null;
               return (
@@ -371,7 +405,7 @@ export default function StockLedger({ embedded = false, darkMode, onToggleDarkMo
                 </div>
               );
             })}
-            {logs.length === 0 && <div className="text-center py-20 opacity-30 font-bold text-sm uppercase">No Records</div>}
+            {filteredLogs.length === 0 && <div className="text-center py-20 opacity-30 font-bold text-sm uppercase">No Records</div>}
           </div>
         </div>
       </main>
