@@ -26,11 +26,18 @@ type FundFormData = {
   fund_column: FundColumn;
   amount_krw: string;
 };
+type StockSummaryItem = {
+  stock_code: string;
+  stock_name: string;
+  quantity: number;
+  averageBuyPrice: number | null;
+};
 
 const FUND_CODES: Record<"fuel" | "maint", FundColumn[]> = {
   fuel: ["F01", "F02", "F03", "F04", "F05"],
   maint: ["F07", "F08", "F09", "F10"]
 };
+const STOCK_SUMMARY_GRID_COLUMNS = "minmax(0, 3fr) minmax(0, 1.5fr) minmax(0, 2.5fr) minmax(0, 3fr)";
 
 const FUND_LABEL_KEYS = ["FD_NM", "fd_nm", "fund_name", "fund_nm", "name", "title", "label"];
 
@@ -103,10 +110,14 @@ const getDetailValue = (detail: FundDetail | undefined, keys: string[]) => {
 };
 
 export default function Home() {
-  const [activeTab, setActiveTab] = useState<"stock" | "fuel" | "maint">("stock");
+  const [activeTab, setActiveTab] = useState<"stock" | "stockSummary" | "fuel" | "maint">("stockSummary");
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [fundRows, setFundRows] = useState<FundRow[]>([]);
   const [fundDetails, setFundDetails] = useState<FundDetail[]>([]);
+  const [stockSummaryItems, setStockSummaryItems] = useState<StockSummaryItem[]>([]);
+  const [isStockSummaryLoading, setIsStockSummaryLoading] = useState(false);
+  const [stockSummaryPrices, setStockSummaryPrices] = useState<Record<string, number>>({});
+  const [isStockSummaryPricesLoading, setIsStockSummaryPricesLoading] = useState(false);
   const [fundProfitSummaries, setFundProfitSummaries] = useState<Record<string, FundProfitSummary>>({});
   const [isFundProfitSummariesLoading, setIsFundProfitSummariesLoading] = useState(false);
   const [fundQuote, setFundQuote] = useState<{
@@ -202,7 +213,7 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    if (!session || activeTab === "stock") return;
+    if (!session || (activeTab !== "fuel" && activeTab !== "maint")) return;
     const loadRows = async () => {
       await fetchFundRows();
       await fetchFundDetails();
@@ -211,7 +222,7 @@ export default function Home() {
   }, [session, activeTab, fetchFundRows, fetchFundDetails]);
 
   useEffect(() => {
-    if (!session || activeTab === "stock" || fundDetails.length === 0) {
+    if (!session || (activeTab !== "fuel" && activeTab !== "maint") || fundDetails.length === 0) {
       setFundProfitSummaries({});
       setIsFundProfitSummariesLoading(false);
       return;
@@ -273,6 +284,115 @@ export default function Home() {
       isCurrent = false;
     };
   }, [session, activeTab, fundTab, fundDetails]);
+
+  useEffect(() => {
+    if (!session || activeTab !== "stockSummary") return;
+
+    let isCurrent = true;
+    const fetchStockSummary = async () => {
+      setIsStockSummaryLoading(true);
+      setStockSummaryPrices({});
+      setIsStockSummaryPricesLoading(false);
+      const { data, error } = await supabase
+        .from("stock_logs")
+        .select("stock_code,stock_name,quantity,trade_type,unit_price");
+
+      if (!isCurrent) return;
+      if (error) {
+        setStockSummaryItems([]);
+        setIsStockSummaryLoading(false);
+        showToast(`주식 종합 조회 실패: ${error.message}`, "error");
+        return;
+      }
+
+      const totals = new Map<string, {
+        stock_code: string;
+        stock_name: string;
+        quantity: number;
+        buyUnitPriceTotal: number;
+        buyCount: number;
+      }>();
+      for (const row of data ?? []) {
+        const stockCode = String(row.stock_code ?? "").trim();
+        const stockName = String(row.stock_name ?? "").trim();
+        const quantity = Number(row.quantity);
+        const unitPrice = row.unit_price === null || row.unit_price === undefined
+          ? Number.NaN
+          : Number(row.unit_price);
+        const signedQuantity = row.trade_type === "BUY"
+          ? quantity
+          : row.trade_type === "SELL"
+            ? -quantity
+            : 0;
+        const item = totals.get(stockCode);
+
+        if (item) {
+          item.quantity += Number.isFinite(signedQuantity) ? signedQuantity : 0;
+          if (!item.stock_name && stockName) item.stock_name = stockName;
+          if (row.trade_type === "BUY" && Number.isFinite(unitPrice)) {
+            item.buyUnitPriceTotal += unitPrice;
+            item.buyCount += 1;
+          }
+        } else {
+          totals.set(stockCode, {
+            stock_code: stockCode,
+            stock_name: stockName,
+            quantity: Number.isFinite(signedQuantity) ? signedQuantity : 0,
+            buyUnitPriceTotal: row.trade_type === "BUY" && Number.isFinite(unitPrice) ? unitPrice : 0,
+            buyCount: row.trade_type === "BUY" && Number.isFinite(unitPrice) ? 1 : 0
+          });
+        }
+      }
+
+      const items =
+        Array.from(totals.values())
+          .map(({ buyCount, buyUnitPriceTotal, ...item }) => ({
+            ...item,
+            averageBuyPrice: buyCount > 0 ? buyUnitPriceTotal / buyCount : null
+          }))
+          .sort((left, right) => left.stock_code.localeCompare(right.stock_code));
+      setStockSummaryItems(items);
+      setIsStockSummaryLoading(false);
+      if (items.length === 0) return;
+
+      setIsStockSummaryPricesLoading(true);
+      const quotes = await Promise.all(items.map(async item => {
+        if (!item.stock_code) return { stockCode: item.stock_code, price: null, failed: true };
+
+        const ticker = item.stock_code.length === 6
+          ? `${item.stock_code}${item.stock_code.startsWith("0") ? ".KS" : ".KQ"}`
+          : item.stock_code;
+        try {
+          const response = await fetch(`/api/stock?ticker=${encodeURIComponent(ticker)}`);
+          const quote: { price?: number } = await response.json();
+          const price = Number(quote.price);
+          if (!response.ok || !Number.isFinite(price)) {
+            return { stockCode: item.stock_code, price: null, failed: true };
+          }
+          return { stockCode: item.stock_code, price, failed: false };
+        } catch {
+          return { stockCode: item.stock_code, price: null, failed: true };
+        }
+      }));
+
+      if (!isCurrent) return;
+      const prices: Record<string, number> = {};
+      for (const quote of quotes) {
+        if (quote.price !== null) prices[quote.stockCode] = quote.price;
+      }
+      setStockSummaryPrices(prices);
+      setIsStockSummaryPricesLoading(false);
+      const failedQuoteCount = quotes.filter(quote => quote.failed).length;
+      if (failedQuoteCount > 0) {
+        showToast(`${failedQuoteCount}개 종목 시세 조회 실패`, "error");
+      }
+    };
+
+    void fetchStockSummary();
+    return () => {
+      isCurrent = false;
+    };
+  }, [session, activeTab, showToast]);
 
   const downloadExcel = () => {
     if (fundRows.length === 0) return showAlert("데이터가 없습니다.", "error");
@@ -629,7 +749,8 @@ export default function Home() {
         </div>
 
         <div className={`flex p-1 rounded-2xl border ${isDarkMode ? 'bg-[#0f172a] border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
-          <button onClick={() => {setActiveTab("stock"); setIsInputModalOpen(false); resetForm("fuel");}} className={`flex-1 py-2.5 rounded-xl text-sm font-black transition-all ${activeTab === 'stock' ? (isDarkMode ? 'bg-[#334155] text-white shadow-lg' : 'bg-white text-blue-600 shadow-md') : 'text-slate-500'}`}>주식</button>
+          <button onClick={() => {setActiveTab("stockSummary"); setIsInputModalOpen(false);}} className={`flex-1 py-2.5 rounded-xl text-sm font-black transition-all ${activeTab === 'stockSummary' ? (isDarkMode ? 'bg-[#334155] text-white shadow-lg' : 'bg-white text-blue-600 shadow-md') : 'text-slate-500'}`}>주식</button>
+          <button onClick={() => {setActiveTab("stock"); setIsInputModalOpen(false); resetForm("fuel");}} className={`flex-1 py-2.5 rounded-xl text-sm font-black transition-all ${activeTab === 'stock' ? (isDarkMode ? 'bg-[#334155] text-white shadow-lg' : 'bg-white text-blue-600 shadow-md') : 'text-slate-500'}`}>거래내역</button>
           <button onClick={() => {setActiveTab("fuel"); resetForm("fuel");}} className={`flex-1 py-2.5 rounded-xl text-sm font-black transition-all ${activeTab === 'fuel' ? (isDarkMode ? 'bg-[#334155] text-white shadow-lg' : 'bg-white text-blue-600 shadow-md') : 'text-slate-500'}`}>ISA</button>
           <button onClick={() => {setActiveTab("maint"); resetForm("maint");}} className={`flex-1 py-2.5 rounded-xl text-sm font-black transition-all ${activeTab === 'maint' ? (isDarkMode ? 'bg-[#334155] text-white shadow-lg' : 'bg-white text-blue-600 shadow-md') : 'text-slate-500'}`}>연금펀드</button>
         </div>
@@ -637,6 +758,78 @@ export default function Home() {
 
       {activeTab === "stock" ? (
         <StockLedger embedded darkMode={isDarkMode} onToggleDarkMode={() => setIsDarkMode(current => !current)} />
+      ) : activeTab === "stockSummary" ? (
+        <main className="flex-1 flex flex-col min-h-0 w-full overflow-hidden">
+          <div className={`px-5 py-4 border-b flex justify-between items-center shrink-0 ${isDarkMode ? 'bg-[#0f172a] border-slate-800' : 'bg-white border-slate-100'}`}>
+            <h1 className="text-base font-black">주식 보유수량</h1>
+            <span className="text-xs font-bold opacity-60">{stockSummaryItems.length}종목</span>
+          </div>
+          <div className="flex-1 overflow-y-auto p-3">
+            {isStockSummaryLoading ? (
+              <div className="text-center py-20 opacity-50 font-bold">조회중...</div>
+            ) : stockSummaryItems.length === 0 ? (
+              <div className="text-center py-20 opacity-30 font-bold">데이터가 없습니다.</div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <div style={{ gridTemplateColumns: STOCK_SUMMARY_GRID_COLUMNS }} className={`sticky top-0 z-10 grid items-center px-4 py-2 rounded-xl text-[10px] font-bold opacity-70 ${isDarkMode ? 'bg-[#0f172a]' : 'bg-slate-50'}`}>
+                  <div className="min-w-0">종목</div>
+                  <div className="flex justify-end text-right">보유수량</div>
+                  <div className="text-right">현재시세</div>
+                  <div className="text-right leading-tight">
+                    <div>매입평균가</div>
+                    <div>현재 평가금액</div>
+                    <div className="mt-1">평가손익</div>
+                  </div>
+                </div>
+                {stockSummaryItems.map(item => {
+                  const currentPrice = stockSummaryPrices[item.stock_code];
+                  const averagePurchaseAmount = item.averageBuyPrice === null
+                    ? null
+                    : item.averageBuyPrice * item.quantity;
+                  const currentEvaluation = currentPrice === undefined ? null : item.quantity * currentPrice;
+                  const evaluationProfit = currentEvaluation === null || averagePurchaseAmount === null
+                    ? null
+                    : currentEvaluation - averagePurchaseAmount;
+
+                  return (
+                    <div key={item.stock_code} style={{ gridTemplateColumns: STOCK_SUMMARY_GRID_COLUMNS }} className={`grid items-center p-4 rounded-2xl border ${isDarkMode ? 'bg-[#1e293b] border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
+                      <div className="min-w-0">
+                        <div className="font-black truncate">{item.stock_name || "종목명 없음"}</div>
+                        <div className="mt-1 text-[11px] font-bold opacity-60">{item.stock_code || "종목코드 없음"}</div>
+                      </div>
+                      <div className="flex justify-end items-baseline text-right whitespace-nowrap">
+                        <span className="text-sm font-black tabular-nums">{item.quantity.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}</span>
+                        <span className="ml-1 text-[10px] font-bold opacity-70">주</span>
+                      </div>
+                      <div className="text-right text-sm font-black tabular-nums whitespace-nowrap">
+                        {currentPrice === undefined
+                          ? isStockSummaryPricesLoading ? "조회중..." : "-"
+                          : `${Math.floor(currentPrice).toLocaleString("ko-KR")}원`}
+                      </div>
+                      <div className="text-right text-sm font-black tabular-nums whitespace-nowrap leading-tight">
+                        <div>
+                          {averagePurchaseAmount === null
+                            ? "-"
+                            : `${Math.floor(averagePurchaseAmount).toLocaleString("ko-KR")}원`}
+                        </div>
+                        <div className="mt-1">
+                          {currentEvaluation === null
+                            ? isStockSummaryPricesLoading ? "조회중..." : "-"
+                            : `${Math.floor(currentEvaluation).toLocaleString("ko-KR")}원`}
+                        </div>
+                        <div className={`mt-1 ${evaluationProfit === null || evaluationProfit === 0 ? "" : evaluationProfit > 0 ? "text-red-500" : "text-blue-500"}`}>
+                          {evaluationProfit === null
+                            ? isStockSummaryPricesLoading && averagePurchaseAmount !== null ? "조회중..." : "-"
+                            : `${evaluationProfit > 0 ? "+" : ""}${Math.floor(evaluationProfit).toLocaleString("ko-KR")}원`}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </main>
       ) : (
       <main className="flex-1 flex flex-col min-h-0 w-full overflow-hidden">
         <div className={`px-5 py-4 border-b flex justify-between items-center shrink-0 ${isDarkMode ? 'bg-[#0f172a] border-slate-800' : 'bg-white border-slate-100'}`}>
@@ -1006,7 +1199,7 @@ export default function Home() {
         </div>
       )}
 
-      {isInputModalOpen && activeTab !== "stock" && (
+      {isInputModalOpen && (activeTab === "fuel" || activeTab === "maint") && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4 backdrop-blur-md">
           <div className={`w-full max-w-md p-6 rounded-[32px] shadow-2xl border ${isDarkMode ? 'bg-[#111c3a] border-[#1e2e56]' : 'bg-white border-slate-200'}`}>
             <div className="flex justify-between items-center mb-6">
