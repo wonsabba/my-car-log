@@ -121,7 +121,11 @@ export default function Home() {
   const [stockSummaryItems, setStockSummaryItems] = useState<StockSummaryItem[]>([]);
   const [isStockSummaryLoading, setIsStockSummaryLoading] = useState(false);
   const [stockSummaryPrices, setStockSummaryPrices] = useState<Record<string, StockSummaryQuote>>({});
+  const [stockPurchasePrices, setStockPurchasePrices] = useState<Record<string, number>>({});
   const [isStockSummaryPricesLoading, setIsStockSummaryPricesLoading] = useState(false);
+  const [stockPurchaseItem, setStockPurchaseItem] = useState<StockSummaryItem | null>(null);
+  const [stockPurchasePriceInput, setStockPurchasePriceInput] = useState("");
+  const [isStockPurchasePriceSaving, setIsStockPurchasePriceSaving] = useState(false);
   const [fundProfitSummaries, setFundProfitSummaries] = useState<Record<string, FundProfitSummary>>({});
   const [isFundProfitSummariesLoading, setIsFundProfitSummariesLoading] = useState(false);
   const [fundQuote, setFundQuote] = useState<{
@@ -296,10 +300,19 @@ export default function Home() {
     const fetchStockSummary = async () => {
       setIsStockSummaryLoading(true);
       setStockSummaryPrices({});
+      setStockPurchasePrices({});
       setIsStockSummaryPricesLoading(false);
-      const { data, error } = await supabase
-        .from("stock_logs")
-        .select("stock_code,stock_name,quantity,trade_type,unit_price");
+      const [
+        { data, error },
+        { data: purchasePriceRows, error: purchasePriceError }
+      ] = await Promise.all([
+        supabase
+          .from("stock_logs")
+          .select("stock_code,stock_name,quantity,trade_type,unit_price"),
+        supabase
+          .from("fund_dtl")
+          .select("FD_CD,FD_IN_AMT")
+      ]);
 
       if (!isCurrent) return;
       if (error) {
@@ -307,6 +320,20 @@ export default function Home() {
         setIsStockSummaryLoading(false);
         showToast(`주식 종합 조회 실패: ${error.message}`, "error");
         return;
+      }
+
+      if (purchasePriceError) {
+        showToast(`종목별 매입가 조회 실패: ${purchasePriceError.message}`, "error");
+      } else {
+        const purchasePrices: Record<string, number> = {};
+        for (const row of purchasePriceRows ?? []) {
+          const stockCode = String(row.FD_CD ?? "").trim();
+          const rawPrice = row.FD_IN_AMT;
+          if (!stockCode || rawPrice === null || rawPrice === undefined || rawPrice === "") continue;
+          const price = Number(rawPrice);
+          if (Number.isFinite(price)) purchasePrices[stockCode] = price;
+        }
+        setStockPurchasePrices(purchasePrices);
       }
 
       const totals = new Map<string, {
@@ -403,6 +430,76 @@ export default function Home() {
       isCurrent = false;
     };
   }, [session, activeTab, showToast]);
+
+  const openStockPurchasePriceModal = (item: StockSummaryItem) => {
+    setStockPurchaseItem(item);
+    setStockPurchasePriceInput(stockPurchasePrices[item.stock_code]?.toString() ?? "");
+  };
+
+  const closeStockPurchasePriceModal = () => {
+    if (isStockPurchasePriceSaving) return;
+    setStockPurchaseItem(null);
+    setStockPurchasePriceInput("");
+  };
+
+  const saveStockPurchasePrice = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!stockPurchaseItem || isStockPurchasePriceSaving) return;
+
+    const stockCode = stockPurchaseItem.stock_code.trim();
+    const rawPrice = stockPurchasePriceInput.trim();
+    const price = Number(rawPrice);
+    if (!stockCode) {
+      showToast("종목코드가 없어 매입가를 저장할 수 없습니다.", "error");
+      return;
+    }
+    if (!rawPrice || !Number.isFinite(price) || price <= 0) {
+      showToast("0보다 큰 매입가를 입력해주세요.", "error");
+      return;
+    }
+
+    setIsStockPurchasePriceSaving(true);
+    try {
+      const { data: existing, error: lookupError } = await supabase
+        .from("fund_dtl")
+        .select("FD_CD")
+        .eq("FD_CD", stockCode)
+        .limit(1)
+        .maybeSingle();
+
+      if (lookupError) {
+        showToast(`매입가 확인 실패: ${lookupError.message}`, "error");
+        return;
+      }
+
+      const { error } = existing
+        ? await supabase.from("fund_dtl").update({ FD_IN_AMT: price }).eq("FD_CD", stockCode)
+        : await supabase.from("fund_dtl").insert([{
+            FD_CD: stockCode,
+            FD_NM: stockPurchaseItem.stock_name || stockCode,
+            FD_CNT: null,
+            FD_IN_AMT: price,
+            FD_MON_AMT: null,
+            FD_STK_NO: stockCode,
+            FD_DESC: ""
+          }]);
+
+      if (error) {
+        showToast(`매입가 저장 실패: ${error.message}`, "error");
+        return;
+      }
+
+      setStockPurchasePrices(current => ({ ...current, [stockCode]: price }));
+      setStockPurchaseItem(null);
+      setStockPurchasePriceInput("");
+      showToast("매입가 저장 완료");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      showToast(`매입가 저장 실패: ${message}`, "error");
+    } finally {
+      setIsStockPurchasePriceSaving(false);
+    }
+  };
 
   const downloadExcel = () => {
     if (fundRows.length === 0) return showAlert("데이터가 없습니다.", "error");
@@ -735,6 +832,75 @@ export default function Home() {
 
       {toast && <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[110] px-6 py-2 rounded-full shadow-xl bg-blue-600 text-white font-bold text-xs shrink-0">{toast.msg}</div>}
 
+      {stockPurchaseItem && (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+          onClick={closeStockPurchasePriceModal}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="stock-purchase-price-title"
+            className={`w-full max-w-sm rounded-3xl border p-6 shadow-2xl ${isDarkMode ? "bg-[#111c3a] border-[#1e2e56]" : "bg-white border-slate-200"}`}
+            onClick={event => event.stopPropagation()}
+          >
+            <div className="mb-5 flex items-start justify-between gap-3">
+              <div>
+                <h2 id="stock-purchase-price-title" className="text-lg font-black">
+                  {stockPurchaseItem.stock_name || "종목"} 매입가
+                </h2>
+                <p className="mt-1 text-xs font-bold opacity-60">종목코드: {stockPurchaseItem.stock_code}</p>
+              </div>
+              <button
+                type="button"
+                onClick={closeStockPurchasePriceModal}
+                disabled={isStockPurchasePriceSaving}
+                aria-label="닫기"
+                className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
+              >
+                ✕
+              </button>
+            </div>
+            <form onSubmit={saveStockPurchasePrice} className="space-y-5">
+              <div>
+                <label htmlFor="stock-purchase-price" className="mb-1 ml-1 block text-xs font-bold opacity-70">
+                  매입가 (원)
+                </label>
+                <input
+                  id="stock-purchase-price"
+                  type="number"
+                  min="0.01"
+                  step="any"
+                  required
+                  autoFocus
+                  value={stockPurchasePriceInput}
+                  onChange={event => setStockPurchasePriceInput(event.target.value)}
+                  placeholder="매입가 입력"
+                  className={`w-full rounded-2xl border p-3 text-right text-base font-black outline-none ${isDarkMode ? "bg-[#1e293b] border-slate-700 text-white placeholder-slate-500" : "bg-white border-slate-300 text-slate-800 placeholder-slate-400"}`}
+                />
+              </div>
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={closeStockPurchasePriceModal}
+                  disabled={isStockPurchasePriceSaving}
+                  className={`flex-1 rounded-xl py-3 text-sm font-black disabled:opacity-50 ${isDarkMode ? "bg-slate-800 text-white" : "bg-slate-100 text-slate-800"}`}
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  disabled={isStockPurchasePriceSaving}
+                  className="flex-1 rounded-xl bg-blue-600 py-3 text-sm font-black text-white disabled:opacity-50"
+                >
+                  {isStockPurchasePriceSaving ? "저장 중..." : "저장"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       <header className={`w-full p-4 border-b shrink-0 ${isDarkMode ? 'bg-[#1e293b] border-slate-800' : 'bg-white border-slate-200'}`}>
         <div className="flex justify-between items-center mb-4">
           <div className="flex items-center gap-2.5">
@@ -794,14 +960,15 @@ export default function Home() {
                   const currentQuote = stockSummaryPrices[item.stock_code];
                   const currentPrice = currentQuote?.price;
                   const previousClose = currentQuote?.previousClose;
+                  const purchasePrice = stockPurchasePrices[item.stock_code] ?? item.averageBuyPrice;
                   const currentPriceColor = previousClose == null || currentPrice === undefined || currentPrice === previousClose
                     ? isDarkMode ? "text-orange-300" : "text-orange-700"
                     : currentPrice > previousClose
                       ? isDarkMode ? "text-red-400" : "text-red-600"
                       : isDarkMode ? "text-blue-400" : "text-blue-600";
-                  const averagePurchaseAmount = item.averageBuyPrice === null
+                  const averagePurchaseAmount = purchasePrice === null
                     ? null
-                    : item.averageBuyPrice * item.quantity;
+                    : purchasePrice * item.quantity;
                   const currentEvaluation = currentPrice === undefined ? null : item.quantity * currentPrice;
                   const evaluationProfit = currentEvaluation === null || averagePurchaseAmount === null
                     ? null
@@ -810,7 +977,15 @@ export default function Home() {
                   return (
                     <div key={item.stock_code} style={{ gridTemplateColumns: STOCK_SUMMARY_GRID_COLUMNS }} className={`grid items-center p-4 rounded-2xl border ${isDarkMode ? 'bg-[#1e293b] border-amber-500/30' : 'bg-white border-amber-200 shadow-sm'}`}>
                       <div className="min-w-0">
-                        <div className={`font-black truncate ${isDarkMode ? 'text-slate-100' : 'text-black'}`}>{item.stock_name || "종목명 없음"}</div>
+                        <button
+                          type="button"
+                          disabled={!item.stock_code}
+                          onClick={() => openStockPurchasePriceModal(item)}
+                          title={item.stock_code ? "클릭하여 매입가 입력" : "종목코드가 없어 매입가를 입력할 수 없습니다"}
+                          className={`block max-w-full truncate text-left font-black disabled:cursor-not-allowed ${isDarkMode ? "text-slate-100" : "text-black"} ${item.stock_code ? "cursor-pointer hover:underline" : ""}`}
+                        >
+                          {item.stock_name || "종목명 없음"}
+                        </button>
                         <div className="mt-1 text-[11px] font-bold opacity-60">{item.stock_code || "종목코드 없음"}</div>
                       </div>
                       <div className="flex justify-end items-baseline text-right whitespace-nowrap">
@@ -819,9 +994,9 @@ export default function Home() {
                       </div>
                       <div className="text-right tabular-nums whitespace-nowrap">
                         <div className={`mb-1 text-xs font-bold ${isDarkMode ? "text-slate-100" : "text-black"}`}>
-                          {item.averageBuyPrice === null
+                          {purchasePrice === null
                             ? "-"
-                            : `${Math.floor(item.averageBuyPrice).toLocaleString("ko-KR")}원`}
+                            : `${Math.floor(purchasePrice).toLocaleString("ko-KR")}원`}
                         </div>
                         <div className={`text-sm font-black ${currentPriceColor}`}>
                           {currentPrice === undefined
